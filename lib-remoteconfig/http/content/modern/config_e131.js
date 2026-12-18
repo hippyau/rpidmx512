@@ -3,6 +3,38 @@ window.e131 = {
         const json = await getJSON(path);
         if (!json) return;
 
+        if (json.start_universe !== undefined) {
+            const div = document.createElement("div");
+            div.className = "card";
+            div.innerHTML = `
+                <h2></h2>
+                <form>
+                    <div class="row">
+                        <label for="sacn_start">Starting universe</label>
+                        <input id="sacn_start" data-key="start_universe" type="number" min="1" required>
+                        <button type="submit">Save</button>
+                    </div>
+                    <div class="row"><label>Universe range</label><output></output></div>
+                </form>
+            `;
+            div.querySelector("h2").textContent = name;
+            const input = div.querySelector("input");
+            input.max = 64000 - json.universe_count;
+            input.oninput = () => {
+                const first = input.valueAsNumber;
+                div.querySelector("output").textContent = input.validity.valid
+                    ? first + " to " + (first + json.universe_count - 1) : "";
+            };
+            div.querySelector("form").onsubmit = () => {
+                saveDataKeyForm(path, div, { afterPost: input.oninput });
+                return false;
+            };
+            document.getElementById("modules").appendChild(div);
+            fillDataKeys(div, json);
+            input.oninput();
+            return;
+        }
+
         const keys = Object.keys(json).filter(function(k) {
             return k.indexOf("priority_port_") === 0;
         });

@@ -38,9 +38,6 @@ int main() {
     matrix.Start();
     matrix.Print();
     node.SetOutput(&matrix);
-    for (uint32_t port = 0; port < matrix.kUniverses; ++port) {
-        node.SetUniverse(port, dmxnode::Direction::kOutput, static_cast<uint16_t>(port + 1));
-    }
     node.Print();
 
     display.SetTitle("sACN HUB75 64x32");

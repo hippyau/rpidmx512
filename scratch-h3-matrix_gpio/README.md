@@ -7,14 +7,24 @@ Core 1 refreshes the panel while the main core receives sACN (E1.31).
 ## Pixel layout
 
 Send RGB triples in row order, starting at the top left and moving right.
-Each universe starts on a red channel. The mapping is fixed at build time.
+Each universe starts on a red channel. The default starting universe is 1.
+Open `http://<board-ip>/config` and
+use **sACN E1.31** to select a starting universe from 1 through 63987.
+The board subscribes to 13 consecutive universes. Changes take effect on
+save. The example senders use the default range below.
+
+`GET /json/config/e131` returns the current `start_universe` and read-only
+`universe_count`. To restore the default, POST `{"start_universe":1}` to
+the same path as JSON. Invalid values leave the range unchanged. Read back
+the settings to verify changes.
 
 | Universes | Channels used per universe | Pixels per universe |
 | --- | --- | --- |
 | 1–12 | 1–510 | 170 |
 | 13 | 1–24 | 8 |
 
-For ordinary sACN, send universe 13 last. Its arrival displays the buffered
+For ordinary sACN, finish each frame with the highest universe in the range.
+Its arrival displays the buffered
 frame. For synchronized sACN, the synchronization packet displays the frame.
 Missing pixels retain their previous values. The panel starts blank.
 The optional status display shows the IP address, refresh rate and frame rate.
@@ -30,7 +40,8 @@ make -f Makefile.H3 clean
 make -f Makefile.H3 -j8
 ```
 
-The build produces `orangepi_zero.uImage` and `orangepi_zero.uImage.gz`.
+For remote updates use `orangepi_zero.uImage.gz`. The uncompressed HTTP
+build exceeds the 136 KiB firmware limit.
 Run `make -C tests` with a host C++23 compiler to check the mapping with an
 in-memory panel.
 

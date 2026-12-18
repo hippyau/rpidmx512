@@ -31,6 +31,7 @@
 namespace json {
 struct E131ParamsConst {
     static constexpr char kFileName[] = "e131.json";
+    static constexpr auto kStartUniverse = json::MakeKey("start_universe");
 
 #ifdef DMX_MAX_PORTS
     static constexpr auto kPriorityPortA = json::MakeKey("priority_port_a");

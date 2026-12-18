@@ -39,7 +39,12 @@
 
 namespace json::config {
 uint32_t GetE131([[maybe_unused]] char* buffer, [[maybe_unused]] uint32_t length) {
-#ifdef DMX_MAX_PORTS
+#ifdef OUTPUT_DMX_RGBPANEL
+    return json::helpers::Serialize(buffer, length, [&](JsonDoc& doc) {
+        doc[E131ParamsConst::kStartUniverse.name] = static_cast<uint32_t>(E131Bridge::Get()->GetUniverse(0));
+        doc["universe_count"] = dmxnode::kMaxPorts;
+    });
+#elif defined(DMX_MAX_PORTS)
     return json::helpers::Serialize(buffer, length, [&](JsonDoc& doc) {
         if constexpr (dmxnode::kConfigPortCount != 0) {
             for (uint32_t config_port_index = 0; config_port_index < dmxnode::kConfigPortCount; config_port_index++) {

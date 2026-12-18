@@ -563,7 +563,8 @@ struct RgbPanel {
     uint8_t rows;
     uint8_t chain;
     uint8_t type;
-    uint8_t reserved[8];
+    uint16_t start_universe;
+    uint8_t reserved[6];
 } PACKED;
 
 static_assert(sizeof(RgbPanel) == kRgbPanelSize);

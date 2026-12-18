@@ -38,6 +38,22 @@
 #endif // DMXNODE_OUTPUT_DMX
 
 namespace json {
+#ifdef OUTPUT_DMX_RGBPANEL
+namespace {
+constexpr uint32_t kMaxStart = e131::universe::kMax - dmxnode::kMaxPorts + 1;
+
+void SetStartUniverse(std::string_view value) {
+    if (value.empty() || value.size() > 5 || value.find_first_not_of("0123456789") != std::string_view::npos) {
+        return;
+    }
+    uint16_t start;
+    if (ParseInRange<uint32_t>(value, e131::universe::kDefault, kMaxStart, &start)) {
+        ConfigStore::Instance().RgbPanelUpdate(&common::store::RgbPanel::start_universe, start);
+    }
+}
+} // namespace
+#endif
+
 E131Params::E131Params() {
     ConfigStore::Instance().Copy(&store_dmxnode, &ConfigurationStore::dmx_node);
 }
@@ -49,13 +65,26 @@ void E131Params::SetPriority(std::string_view key, std::string_view value) {
 }
 
 void E131Params::Store([[maybe_unused]] std::string_view buffer) {
-#ifdef DMX_MAX_PORTS
+#ifdef OUTPUT_DMX_RGBPANEL
+    static constexpr json::Key keys[] = {MakeKey(SetStartUniverse, E131ParamsConst::kStartUniverse)};
+    ParseJsonWithTable(buffer, keys);
+#elif defined(DMX_MAX_PORTS)
     ParseJsonWithTable(buffer, kE131PriorityKeys);
     ConfigStore::Instance().Store(&store_dmxnode, &ConfigurationStore::dmx_node);
 #endif // DMX_MAX_PORTS
 }
 
 void E131Params::Set() {
+#ifdef OUTPUT_DMX_RGBPANEL
+    // One contiguous range drives the panel, independent of physical DMX ports.
+    auto start = ConfigStore::Instance().RgbPanelGet(&common::store::RgbPanel::start_universe);
+    if (start < e131::universe::kDefault || start > kMaxStart) {
+        start = e131::universe::kDefault;
+    }
+    for (uint32_t port = 0; port < dmxnode::kMaxPorts; ++port) {
+        E131Bridge::Get()->SetUniverse(port, dmxnode::Direction::kOutput, static_cast<uint16_t>(start + port));
+    }
+#endif
     if constexpr (dmxnode::kConfigPortCount != 0) {
         auto& e131bridge = *E131Bridge::Get();
 
