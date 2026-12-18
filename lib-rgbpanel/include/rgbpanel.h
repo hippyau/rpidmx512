@@ -131,7 +131,7 @@ class RgbPanel
 
     void SetPixel(uint32_t column, uint32_t row, uint8_t red, uint8_t green, uint8_t blue);
     // Full row-major RGB frame, three bytes per pixel.
-    void SetFrame(const uint8_t* rgb);
+    void SetFrame(const uint8_t* rgb, bool halfDuty = false);
     void Cls();
     void Show();
     void WaitForSwap();

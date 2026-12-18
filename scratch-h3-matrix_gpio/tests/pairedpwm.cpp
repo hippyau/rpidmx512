@@ -58,6 +58,13 @@ int main(int argc, char**) {
         Reference(expected, frame);
         Paired(actual, frame);
         assert(actual == expected);
+        constexpr uint32_t oe = 1U << 7;
+        rgbpanel::EncodeFrame<13, 14, 15, 16, 18, 19>(
+            actual.data(), frame.data(), kColumns, kRows, pwm.data(), oe);
+        for (unsigned i = 0; i < actual.size(); ++i) {
+            const auto blank = (i % kColumns) >= kColumns / 2 ? oe : 0;
+            assert(actual[i] == (expected[i] | blank));
+        }
     }
 
     if (argc > 1) {

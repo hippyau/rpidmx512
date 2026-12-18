@@ -228,6 +228,22 @@ off. The panel clears at the end or on Ctrl+C.
 
 Open `/config` and use **DMX Node** for panel calibration and failsafe.
 
+**Experimental half-duty PWM** is available for two panels. POST
+`{"panel_precision":1}` to `/json/action/pattern` to enable it or send
+`{"panel_precision":0}` to return to normal. Read `panel_precision`
+from `/json/config/dmxnode` to confirm the active mode. Reboot restores
+normal mode. The setting is independent of saved calibration.
+
+Both tiles share OE. The driver blanks the second half of every row shift
+and uses up to twice as many PWM pulses. It rounds the 16-bit gamma result
+after applying brightness and gain. One pulse is now approximately half as
+long. If brightness multiplied by any gain exceeds 50% of full scale
+(e.g. 100% brightness and 51% red gain), the driver returns to normal
+to avoid clipping. Re-enable manually after reducing the levels.
+For comparison, use 25%, 50% and 75% grey with the same saved profiles.
+The ramp runs from dark to bright across the whole display, so compare
+the two halves using the solid fields or matching bands instead.
+
 For a full-screen comparison, select **50% grey (midtones)** in **Test
 pattern**. Look for a brightness step or a tint at the seam. Check **75%
 grey (highlights)** for brightness and colour balance and **25% grey

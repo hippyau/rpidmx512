@@ -99,9 +99,16 @@ void ParsePanel(std::string_view buffer) {
 namespace action {
 void SetPanelPattern(const char* buffer, uint32_t size) {
     static constexpr auto key = MakeKey("panel_pattern");
-    static constexpr Key keys[] = {MakeKey([](std::string_view name) {
-        if (auto* panel = DmxNodeNodeType::Get()->GetOutput()) panel->SetPattern(name);
-    }, key)};
+    static constexpr auto precision = MakeKey("panel_precision");
+    static constexpr Key keys[] = {
+        MakeKey([](std::string_view name) {
+            if (auto* panel = DmxNodeNodeType::Get()->GetOutput()) panel->SetPattern(name);
+        }, key),
+        MakeKey([](std::string_view value) {
+            if (value != "0" && value != "1") return;
+            if (auto* panel = DmxNodeNodeType::Get()->GetOutput()) panel->SetPrecision(value == "1");
+        }, precision)
+    };
     ParseJsonWithTable({buffer, size}, keys);
 }
 

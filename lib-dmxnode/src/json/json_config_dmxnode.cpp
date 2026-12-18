@@ -51,6 +51,7 @@ uint32_t GetDmxNode(char* buffer, uint32_t length) {
         doc[DmxNodeParamsConst::kPanelBlueGain.name] = static_cast<uint32_t>(calibration.gain[2]);
         if (panel->GetChain() == 2) {
             const auto& second = panel->GetCalibration(1);
+            doc["panel_precision"] = static_cast<uint32_t>(panel->IsPrecision());
             doc["panel_wiring"] = static_cast<uint32_t>(panel->GetWiring());
             doc[DmxNodeParamsConst::kIndependent.name] = static_cast<uint32_t>(panel->IsIndependent());
             doc[DmxNodeParamsConst::kPanel2Brightness.name] = static_cast<uint32_t>(second.brightness);

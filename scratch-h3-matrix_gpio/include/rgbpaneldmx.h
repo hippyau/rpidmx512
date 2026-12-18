@@ -78,6 +78,8 @@ class RgbPanelDmx final : public RgbPanel {
                         const common::store::PanelMatch& match = {});
     bool IsPreview() const { return calibration_ != saved_; }
     const Calibration& GetCalibration(unsigned index = 0) const { return calibration_.panels[index]; }
+    void SetPrecision(bool enabled);
+    bool IsPrecision() const { return precision_; }
     bool IsIndependent() const { return calibration_.independent; }
     uint8_t GetWiring() const { return wiring_; }
     const char* GetState() const;
@@ -113,6 +115,8 @@ class RgbPanelDmx final : public RgbPanel {
     };
     Profiles calibration_{}, saved_{};
     uint8_t lut_[2][3][256]{};
+    void RebuildTables();
+    bool precision_{false};
     bool linear_full_{true};
     State state_{State::Waiting};
     bool pending_{false};

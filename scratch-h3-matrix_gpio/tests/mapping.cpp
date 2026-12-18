@@ -3,6 +3,8 @@
 #include <cassert>
 #include <utility>
 #include "rgbpaneldmx.h"
+#include "pairedpwm.h"
+#include <vector>
 
 namespace {
 std::array<uint8_t, 64 * 32 * 3> frame{};
@@ -21,10 +23,43 @@ void RgbPanel::Show() {
     ++shows;
 }
 void RgbPanel::SetPixel(uint32_t, uint32_t, uint8_t, uint8_t, uint8_t) { assert(false); }
-void RgbPanel::SetFrame(const uint8_t* rgb) {
+bool halfDutyActive;
+void RgbPanel::SetFrame(const uint8_t* rgb, bool halfDuty) {
+    halfDutyActive = halfDuty;
     WaitForSwap();
     if (GetColumns() == 128) memcpy(chain.data(), rgb, chain.size());
     else memcpy(frame.data(), rgb, frame.size());
+}
+
+// For wiring 8, the first shift on every address feeds the right
+// tile's top edge. Check isolated pixels from universe 1 through GPIO.
+void TestFirstShift(RgbPanelDmx& panel) {
+    constexpr unsigned width = rgbpanel::kPwmWidth;
+    std::array<uint8_t, 256> pwm{};
+    for (unsigned i = 0; i < pwm.size(); ++i) pwm[i] = i * width / 255;
+    std::vector<uint32_t> words(128 * 16 * width);
+    common::store::RgbPanel near{};
+    near.brightness = 95;
+    panel.SetCalibration(near, false, {1, 57, 10, 101, 101, 101, {}});
+    panel.SetWiring(8);
+    constexpr unsigned pins[2][3] = {{13, 14, 15}, {16, 18, 19}};
+    for (unsigned x = 32; x < 64; ++x) {
+        const unsigned physical = 63 - x;
+        for (unsigned channel = 0; channel < 3; ++channel) {
+            std::array<uint8_t, 510> data{};
+            data[3 * x + channel] = 255;
+            panel.SetData<false>(0, data.data(), data.size());
+            panel.Sync();
+            rgbpanel::EncodeFrame<13, 14, 15, 16, 18, 19>(
+                words.data(), chain.data(), 128, 32, pwm.data());
+            const unsigned pin = pins[physical / 16][channel];
+            for (unsigned i = 0; i < words.size(); ++i) {
+                const bool on = i / (128 * width) == physical % 16 &&
+                    i % 128 == 0 && (i / 128) % width < 47;
+                assert(words[i] == (on ? 1U << pin : 0U));
+            }
+        }
+    }
 }
 
 void TestStack() {
@@ -114,6 +149,50 @@ void TestStack() {
     panel.SetCalibration({});
     panel.SetPattern("off");
     assert(chain == uncalibrated);
+    // Half-duty comparison on the installed profile, across all 256 inputs.
+    panel.SetWiring(8);
+    panel.SetPrecision(true);
+    assert(!panel.IsPrecision()); // Full-scale data would clip.
+    first.brightness = 100;
+    first.red_gain = first.green_gain = 48;
+    first.blue_gain = 38;
+    match = {1, 100, 10, 40, 34, 34, {}};
+    panel.SetCalibration(first, false, match);
+    panel.SetPattern("grey50");
+    const auto baseline = chain;
+    // The downstream panel is shifted first. At 50% grey its 32% and
+    // 33% green gains collapse to 13 pulses only in the original mode.
+    auto greenSteps = [] { return chain[1] * rgbpanel::kPwmWidth / 255; };
+    assert(greenSteps() == 13);
+    match.green_gain = 33; // stored as gain + 1
+    panel.SetCalibration(first, true, match);
+    assert(greenSteps() == 13);
+    panel.SetPrecision(true);
+    assert(greenSteps() == 27);
+    match.green_gain = 34;
+    panel.SetCalibration(first, true, match);
+    assert(greenSteps() == 28);
+    assert(halfDutyActive && panel.IsPrecision() && !panel.IsPreview());
+    panel.SetPattern("off");
+    constexpr unsigned gains[2][3] = {{39, 33, 33}, {47, 47, 37}};
+    for (unsigned x = 0; x < 256; ++x) {
+        logical.fill(x);
+        for (unsigned port = 0; port < 25; ++port)
+            panel.SetData<true>(port, logical.data() + port * 510, port == 24 ? 48 : 510);
+        for (unsigned i = 0; i < chain.size(); ++i) {
+            const auto gain = gains[(i / 3 % 128) >= 64][i % 3];
+            const auto expected = (x * gain * 168 + 12750) / 25500;
+            assert(chain[i] * 84U / 255 == expected);
+        }
+    }
+    panel.SetPattern("grey50");
+    panel.SetPrecision(false);
+    assert(chain == baseline && !halfDutyActive);
+    panel.SetPrecision(true);
+    match.blue_gain = 52;
+    panel.SetCalibration(first, true, match);
+    assert(!panel.IsPrecision() && !halfDutyActive);
+    panel.SetCalibration({});
     panel.SetWiring(0);
     panel.SetPattern("grid");
     assert(chain[0] == 255 && chain[1] == 255);
@@ -126,6 +205,9 @@ void TestStack() {
     assert(memcmp(chain.data() + (31 * 128 + 48) * 3, pixel, 3) == 0);
     panel.OnDataLoss(dmxnode::FailSafe::kOff);
     for (auto value : chain) assert(value == 0);
+    decltype(chain) zero{};
+    for (unsigned port = 0; port < 25; ++port) panel.SetData<true>(port, zero.data(), 510);
+    TestFirstShift(panel);
 }
 
 int main(int argc, char**) {

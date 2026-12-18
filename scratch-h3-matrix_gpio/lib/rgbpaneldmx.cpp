@@ -75,6 +75,26 @@ constexpr auto kGamma = [] {
     return curves;
 }();
 
+// Keep the legacy curve exactly intact for comparison. Round the
+// experimental correction only once, directly to a count of PWM slots.
+constexpr auto kFineGamma = [] {
+    std::array<std::array<uint16_t, 256>, 21> curves{};
+    for (unsigned i = 0; i < curves.size(); ++i) {
+        for (unsigned x = 0; x < 256; ++x) {
+            curves[i][x] = static_cast<uint16_t>(65535 * __builtin_pow(x / 255.0, (10 + i) / 10.0) + 0.5);
+        }
+    }
+    return curves;
+}();
+
+uint8_t HalfDutyCode(uint16_t curve, unsigned scale) {
+    constexpr auto width = rgbpanel::kPwmWidth;
+    constexpr uint64_t divisor = 65535ULL * 5000;
+    const auto steps = (static_cast<uint64_t>(curve) * scale * width + divisor / 2) / divisor;
+    // Choose the lowest 8-bit code that the existing encoder maps to steps.
+    return static_cast<uint8_t>((steps * 255 + width - 1) / width);
+}
+
 uint8_t DecodeGain(uint8_t stored) {
     return stored >= 1 && stored <= 101 ? stored - 1 : 100;
 }
@@ -101,14 +121,35 @@ void RgbPanelDmx::SetCalibration(const common::store::RgbPanel& settings, bool p
     if (next == calibration_) return;
 
     calibration_ = next;
+    RebuildTables();
+}
+
+void RgbPanelDmx::SetPrecision(bool enabled) {
+    if (enabled == precision_) return;
+    precision_ = enabled;
+    RebuildTables();
+}
+
+void RgbPanelDmx::RebuildTables() {
+    // OE is shared by both tiles. Refuse half duty if either needs
+    // more than half of full output, instead of clipping highlights.
+    if (GetChain() != 2) precision_ = false;
+    for (const auto& profile : calibration_.panels) {
+        for (auto gain : profile.gain) {
+            if (gain * profile.brightness > 5000) precision_ = false;
+        }
+    }
     linear_full_ = true;
     for (unsigned index = 0; index < GetChain(); ++index) {
-        const auto& profile = next.panels[index];
+        const auto& profile = calibration_.panels[index];
         linear_full_ &= profile == Calibration{};
         const auto& curve = kGamma[profile.gamma_tenths - 10];
         for (unsigned c = 0; c < 3; ++c) {
             for (unsigned x = 0; x < 256; ++x) {
-                lut_[index][c][x] = static_cast<uint8_t>(curve[x] * profile.gain[c] * profile.brightness / 10000);
+                const auto scale = static_cast<unsigned>(profile.gain[c]) * profile.brightness;
+                lut_[index][c][x] = precision_
+                    ? HalfDutyCode(kFineGamma[profile.gamma_tenths - 10][x], scale)
+                    : static_cast<uint8_t>(curve[x] * scale / 10000);
             }
         }
     }
@@ -244,7 +285,7 @@ void RgbPanelDmx::Render() {
     }
     if (GetChain() == 2) {
         PackChain();
-        SetFrame(scan_);
+        SetFrame(scan_, precision_);
     } else {
         SetFrame(output_);
     }
@@ -263,5 +304,6 @@ const char* RgbPanelDmx::GetState() const {
 
 uint8_t RgbPanelDmx::GetPeak(bool bottom_only) const {
     const auto offset = bottom_only && GetChain() == 2 ? bytes_ / 2 : 0U;
-    return *std::max_element(output_ + offset, output_ + bytes_);
+    const auto peak = *std::max_element(output_ + offset, output_ + bytes_);
+    return precision_ ? peak / 2 : peak;
 }
