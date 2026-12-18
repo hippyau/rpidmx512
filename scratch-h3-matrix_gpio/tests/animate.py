@@ -147,15 +147,17 @@ def packets(rgb, seq, cid, options=0, sync=0):
         yield root + framing + dmp + data
 
 
-def stream(target, frames, loops, fps=FPS, sync=SYNC, sync_delay_ms=0):
+def stream(target, frames, loops, fps=FPS, sync=SYNC, sync_delay_ms=0, unicast_sync=False):
     cid = uuid.uuid4().bytes
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
-        # Route multicast synchronization over the same interface as the data.
-        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as route:
-            route.connect((target, 5568))
-            local = socket.inet_aton(route.getsockname()[0])
-        sock.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_IF, local)
-        group = (f"239.255.{sync >> 8}.{sync & 255}", 5568)
+        sync_target = (target, 5568)
+        if sync and not unicast_sync:
+            # Route multicast synchronization over the same interface as the data.
+            with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as route:
+                route.connect((target, 5568))
+                local = socket.inet_aton(route.getsockname()[0])
+            sock.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_IF, local)
+            sync_target = (f"239.255.{sync >> 8}.{sync & 255}", 5568)
 
         def send(rgb, seq, options=0):
             for packet in packets(rgb, seq, cid, options, sync):
@@ -163,7 +165,7 @@ def stream(target, frames, loops, fps=FPS, sync=SYNC, sync_delay_ms=0):
             if sync and not options:
                 if sync_delay_ms:
                     time.sleep(sync_delay_ms / 1000)
-                sock.sendto(sync_packet(seq, cid, sync), group)
+                sock.sendto(sync_packet(seq, cid, sync), sync_target)
 
         deadline = time.monotonic()
         seq = 0

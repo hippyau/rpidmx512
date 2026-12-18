@@ -109,3 +109,17 @@ advances one pixel every 25 ms. The amber lane advances two pixels every
 follows the color marker, it tracks the update rate. If it stays on one
 half, investigate that part of the panel. Both lines are one column wide
 in every transmitted frame. The test does not change the GPIO scan rate.
+
+### Local video playback
+
+With FFmpeg, ffprobe and Pillow installed, play a one-minute excerpt with:
+
+```sh
+python3 -B tests/play_video.py "/path/to/movie.mp4" --target 192.168.1.142 --start 25 --seconds 60
+```
+
+The player decodes the selected interval into memory before streaming. It
+center-crops to 2:1, uses the video's average frame rate up to 40 fps,
+and unicasts RGB video and sync packets directly to the board at 35% brightness
+with an 8 ms sync delay. Audio stays
+off. The panel clears at the end or on Ctrl+C.
