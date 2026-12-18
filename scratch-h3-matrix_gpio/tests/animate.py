@@ -135,11 +135,11 @@ def sync_packet(seq, cid, address):
     return root + struct.pack("!HIBHH", 0x700b, 1, seq % 256, address, 0)
 
 
-def packets(rgb, seq, cid, options=0, sync=0):
+def packets(rgb, seq, cid, options=0, sync=0, start_universe=1):
     for offset in range(0, len(rgb), SLOTS):
         data = rgb[offset:offset + SLOTS]
         n = len(data)
-        universe = 1 + offset // SLOTS
+        universe = start_universe + offset // SLOTS
         root = struct.pack("!HH12sHI16s", 16, 0, b"ASC-E1.17", 0x7000 | (110+n), 4, cid)
         framing = struct.pack("!HI64sBHBBH", 0x7000 | (88+n), 2, b"HUB75 animation",
                               100, sync, seq % 256, options, universe)

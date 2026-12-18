@@ -121,7 +121,49 @@ follows the color marker, it tracks the update rate. If it stays on one
 half, investigate that part of the panel. Both lines are one column wide
 in every transmitted frame. The test does not change the GPIO scan rate.
 
-### Local video playback
+### Desktop video player
+
+Run `./player` from this directory. You can also queue files on launch with
+`./player "/path/to/movie.mp4" another.mkv`. Playback starts on **Play**.
+The queue and controls reset when the window closes.
+
+- Use **Add files** (Ctrl+O) or drop files onto the preview. Double-click
+  a track to start it. Drag to reorder, use Delete to remove a selection,
+  and enable **Repeat** to loop the queue.
+- Space toggles pause. Ctrl+Left and Ctrl+Right change tracks.
+  Click or drag the timeline to seek. Volume and mute affect local audio.
+- Match **Receiver** and **Start universe** to the board. Turn off **Send
+  to panel** for local playback or to edit the destination while playing.
+  **Panel level** scales transmitted RGB values only. The preview shows
+  the same 64×32 framing as the panel before brightness adjustment.
+- Change **Aspect** during playback or pause. The setting applies to the
+  entire queue. Each session starts with **H fit**.
+
+| Aspect | Framing |
+| --- | --- |
+| Default | Preserve proportions and center-crop to fill the panel |
+| H fit | Match all 64 columns, cropping or padding vertically |
+| V fit | Match all 32 rows, cropping or padding horizontally |
+| Scale | Stretch to 64×32 at 100% and zoom around the center from 25% to 300% |
+
+- Pause keeps the last frame alive. Stop, disconnect and exit send black
+  followed by stream termination, so the configured failsafe takes effect.
+
+GStreamer streams the file using one clock for local audio and video.
+The sender retains only the latest frame, limits video to 40 fps and
+starts sending RGB 8 ms early to allow for the sACN sync delay.
+During seeks, the player keeps the last good frame if the decoder returns
+a corrupt buffer or an empty YUV surface that would display as green.
+
+On Debian or Ubuntu the desktop dependencies are available with
+
+```sh
+sudo apt install python3-pyqt5 libqt5svg5 python3-pil python3-gi python3-gst-1.0 \
+  gir1.2-gst-plugins-base-1.0 gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-plugins-bad \
+  gstreamer1.0-libav gstreamer1.0-pulseaudio
+```
+
+### Silent command-line video playback
 
 With FFmpeg, ffprobe and Pillow installed, play a one-minute excerpt with:
 
