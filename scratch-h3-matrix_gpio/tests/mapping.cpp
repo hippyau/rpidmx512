@@ -78,7 +78,7 @@ void TestStack() {
         assert(shows == 0);
         panel.SetData<true>(port, logical.data() + port * 510, port == 24 ? 48 : 510);
     }
-    assert(shows == 1);
+    assert(shows == 1 && panel.GetPartialCounter() == 0);
     for (unsigned wiring = 0; wiring < 16; ++wiring) {
         panel.SetWiring(wiring);
         for (unsigned i = 0; i < 4096; ++i) {
@@ -281,7 +281,7 @@ int main(int argc, char**) {
     panel.Sync(12);
     assert(shows == 1);
     panel.Sync();
-    assert(shows == 2);
+    assert(shows == 2 && panel.GetPartialCounter() == 1);
     assert(frame[6120] == 255 && frame[6121] == 254 && frame[6122] == 253);
     assert(frame[6123] == 6123 % 251 && frame.back() == 6143 % 251);
 

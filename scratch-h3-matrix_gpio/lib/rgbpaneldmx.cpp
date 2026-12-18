@@ -37,15 +37,19 @@ void RgbPanelDmx::Update(uint32_t port, const uint8_t* data, uint32_t length, bo
     const auto count = std::min({length, kPortBytes, bytes_ - offset});
     memcpy(pixels_ + offset, data, count - count % 3);
 
-    pending_ = true;
+    static_assert(kDoubleUniverses < 32);
+    received_ |= 1U << port;
     if (publish && port == universes_ - 1) {
         Sync();
     }
 }
 
 void RgbPanelDmx::Sync() {
-    if (!pending_) return; // Late sync packets must not cancel failsafe.
-    pending_ = false;
+    if (!received_) return; // Late sync packets must not cancel failsafe.
+    // Partial updates are valid for delta senders. Count them so the
+    // full-frame player can distinguish missing universes from overload.
+    if (received_ != (1U << universes_) - 1) ++partial_count_;
+    received_ = 0;
     memcpy(last_, pixels_, bytes_);
     state_ = State::Live;
     if (pattern_ == Pattern::Off) Render();
@@ -53,7 +57,7 @@ void RgbPanelDmx::Sync() {
 
 void RgbPanelDmx::OnDataLoss(dmxnode::FailSafe mode) {
     // Discard any incomplete frame.
-    pending_ = false;
+    received_ = 0;
     memcpy(pixels_, last_, bytes_);
     if (mode == dmxnode::FailSafe::kHold) {
         state_ = State::Hold;

@@ -63,6 +63,7 @@ class RgbPanelDmx final : public RgbPanel {
 
     void Sync(uint32_t) {}
     void Sync();
+    uint32_t GetPartialCounter() const { return partial_count_; }
     void OnDataLoss(dmxnode::FailSafe mode);
     void SetPattern(std::string_view name);
     const char* GetPattern() const { return kNames[static_cast<unsigned>(pattern_)]; }
@@ -120,7 +121,8 @@ class RgbPanelDmx final : public RgbPanel {
     bool precision_{false};
     bool linear_full_{true};
     State state_{State::Waiting};
-    bool pending_{false};
+    uint32_t received_{0};
+    uint32_t partial_count_{0};
 };
 
 #endif // RGBPANELDMX_H_

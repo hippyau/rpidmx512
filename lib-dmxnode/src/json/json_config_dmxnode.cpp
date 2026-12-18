@@ -27,6 +27,9 @@
 #include <cassert>
 
 #include "dmxnode_nodetype.h"
+#ifdef CONFIG_HUB75_PACKED_SCAN
+#include "network_iface.h"
+#endif
 #include "json/dmxnodeparamsconst.h"
 #include "json/dmxnodeparams.h"
 #include "json/json_helpers.h"
@@ -75,6 +78,14 @@ uint32_t GetDmxNode(char* buffer, uint32_t length) {
         doc["panel_state"] = panel->GetState();
         doc["panel_refresh_count"] = panel->GetUpdatesCounter();
         doc["panel_frame_count"] = panel->GetShowCounter();
+#ifdef CONFIG_HUB75_PACKED_SCAN
+        network::iface::Counters counters{};
+        network::iface::GetCounters(counters);
+        doc["panel_rx_errors"] = counters.rx.err;
+        doc["panel_partial"] = panel->GetPartialCounter();
+        doc["panel_replaced"] = panel->GetReplacedCounter();
+        doc["panel_encode_max_us"] = panel->GetEncodeMaxUs();
+#endif
         if (panel->GetChain() == 2) doc["panel_bottom_peak"] = static_cast<uint32_t>(panel->GetPeak(true));
         doc["panel_peak"] = static_cast<uint32_t>(panel->GetPeak());
         doc["failsafe_timeout_ms"] = static_cast<uint32_t>(e131::kNetworkDataLossTimeoutSeconds * 1000);

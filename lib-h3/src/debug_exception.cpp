@@ -26,10 +26,15 @@
 #include <cstdio>
 
 #include "h3.h"
+#include "h3_watchdog.h"
 #include "firmware/ansi_colour.h"
 
 extern "C" void DebugException(unsigned int type, unsigned int address) {
     __sync_synchronize();
+#ifdef CONFIG_H3_WATCHDOG_RECOVERY
+    // Arm before printing, including faults during early startup.
+    H3WatchdogEnable();
+#endif
 
     puts(ansi::Colours::Fg::kRed);
 
@@ -57,7 +62,9 @@ extern "C" void DebugException(unsigned int type, unsigned int address) {
 
     puts(ansi::Colours::Fg::kDefault);
 
+#ifndef CONFIG_H3_WATCHDOG_RECOVERY
     H3_TIMER->WDOG0_MODE = 0;
+#endif
 
     for (;;) {
     }

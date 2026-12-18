@@ -115,7 +115,23 @@ and check whether it persists during the stationary phases. The sender reports
 local scheduling overruns. It cannot count frames actually displayed.
 Use the live panel for timing because GIF delays have 10 ms resolution.
 
-The H3 driver packs upper and lower RGB pixels into the same GPIO word.
+The Orange Pi Zero H2+/H3 build uses the Cortex-A7 NEON unit on core 0
+to encode eight upper/lower pixel pairs at once. Each scan entry holds
+PA7 through PA19 in a 16-bit word. Core 1 expands it during the two GPIO
+writes for each column. The dual-panel scan buffers occupy 1,008 KiB
+in total. One is being scanned, one is available for encoding, and the
+third holds the newest pending frame or is spare. A newer submission can
+replace a pending frame without blocking network processing.
+
+The watchdog is fed when the refresh counter advances. CPU exceptions
+arm the watchdog before writing diagnostics to the serial console.
+Invalid Ethernet receive lengths return the descriptor to DMA so
+the receiver can process the next packet.
+
+`make -C tests test-neon` uses arm-none-eabi-g++ and qemu-arm to compare
+the packed Cortex-A7 path against the original driver for both widths
+and duty modes. Emulation verifies output words only. Measure physical
+refresh rate and timing on a board.
 `make -C tests` also compares every PWM word against a two-pass reference.
 Run `build_h3/tests/pairedpwm.elf --bench` for a host-only comparison.
 
@@ -334,6 +350,20 @@ also reports `panel_bottom_peak`. Sample `panel_refresh_count` and
 `panel_frame_count` twice to measure scan and publication rates. These
 counters describe driver output, independent of physical panel connections. The normal animation and video senders
 send black before terminating, so Hold will keep black in that case.
+
+The following read-only measurements accumulate from boot.
+
+| Field | Meaning |
+| --- | --- |
+| `panel_encode_max_us` | Longest PWM encode in microseconds, excluding calibration and mapping |
+| `panel_replaced` | Submitted frames replaced before the next scan boundary |
+| `panel_partial` | Publications with fewer than all configured universes since the previous publication |
+| `panel_rx_errors` | Ethernet receive descriptors rejected for invalid length |
+
+Partial updates remain supported. A delta sender can increase the partial
+count intentionally. A missing sync can also combine data from multiple
+frames without increasing this count. Compare changes in the counters over
+the same playback interval with the same sender.
 
 For a live test, stop other senders, select Hold and set the start universe to 1.
 Run `python3 -B tests/failsafe.py --target 192.168.1.142`. It temporarily sets

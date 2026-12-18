@@ -75,8 +75,8 @@ struct EmacDmaDesc {
 } __aligned(ARM_DMA_ALIGN);
 
 struct CoherentRegion {
-    struct EmacDmaDesc rx_chain[CONFIG_TX_DESCR_NUM];
-    struct EmacDmaDesc tx_chain[CONFIG_RX_DESCR_NUM];
+    struct EmacDmaDesc rx_chain[CONFIG_RX_DESCR_NUM];
+    struct EmacDmaDesc tx_chain[CONFIG_TX_DESCR_NUM];
     char rxbuffer[RX_TOTAL_BUFSIZE] __aligned(ARM_DMA_ALIGN);
     char txbuffer[TX_TOTAL_BUFSIZE] __aligned(ARM_DMA_ALIGN);
     uint32_t rx_currdescnum;

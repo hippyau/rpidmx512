@@ -62,8 +62,14 @@ int main() {
     auto last_report = timing::Millis();
     uint32_t refreshes = 0;
     uint32_t frames = 0;
+    auto last_scan = matrix.GetUpdatesCounter();
     for (;;) {
-        watchdog::Feed();
+        // A healthy main loop alone cannot detect a stopped scan core.
+        const auto scan = matrix.GetUpdatesCounter();
+        if (scan != last_scan) {
+            last_scan = scan;
+            watchdog::Feed();
+        }
         network::Run();
         node.Run();
         const auto now = timing::Millis();

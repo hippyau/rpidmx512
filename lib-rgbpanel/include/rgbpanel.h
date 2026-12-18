@@ -138,6 +138,10 @@ class RgbPanel
 
     uint32_t GetShowCounter();
     uint32_t GetUpdatesCounter();
+#ifdef CONFIG_HUB75_PACKED_SCAN
+    uint32_t GetReplacedCounter() const;
+    uint32_t GetEncodeMaxUs() const;
+#endif
 
     void Dump();
 

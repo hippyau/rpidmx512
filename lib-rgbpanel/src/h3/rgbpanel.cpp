@@ -32,6 +32,11 @@
 
 #include "rgbpanel.h"
 #include "pairedpwm.h"
+#ifdef CONFIG_HUB75_PACKED_SCAN
+#include "packedpwm.h"
+#include "scanqueue.h"
+#include "timing.h"
+#endif
 #include "h3_spi.h"
 #include "h3_i2c.h"
 #include "h3_gpio.h"
@@ -67,11 +72,21 @@ static uint32_t s_nRows;
 static uint32_t s_nBufferSize;
 static uint32_t s_nShowCounter;
 //
+#ifdef CONFIG_HUB75_PACKED_SCAN
+using ScanWord = uint16_t;
+static_assert(HUB75B_OE == rgbpanel::kPinShift);
+static constexpr unsigned kShift = rgbpanel::kPinShift;
+static ScanWord* s_buffers[3];
+alignas(64) static rgbpanel::ScanQueue s_queue;
+alignas(64) static uint32_t s_writer, s_replaced, s_encodeMaxUs;
+#else
+using ScanWord = uint32_t;
+static constexpr unsigned kShift = 0;
 static volatile bool s_bDoSwap;
-static volatile uint32_t s_nUpdatesCounter;
-//
-static uint32_t* s_pFramebuffer1;
-static uint32_t* s_pFramebuffer2;
+#endif
+alignas(64) static uint32_t s_nUpdatesCounter;
+static ScanWord* s_pFramebuffer1;
+static ScanWord* s_pFramebuffer2;
 static uint8_t* s_pTablePWM;
 //
 static bool s_is_core_running;
@@ -85,7 +100,13 @@ void RgbPanel::PlatformInit() {
     s_nColumns = columns_;
     s_nRows = rows_;
     s_nShowCounter = 0;
+#ifdef CONFIG_HUB75_PACKED_SCAN
+    s_queue.Reset();
+    s_writer = rgbpanel::ScanQueue::kWriter;
+    s_replaced = s_encodeMaxUs = 0;
+#else
     s_bDoSwap = false;
+#endif
     s_nUpdatesCounter = 0;
     s_is_core_running = false;
 
@@ -128,18 +149,15 @@ void RgbPanel::PlatformInit() {
     s_nBufferSize = columns_ * ((rows_ + 1U) / 2U) * kPwmWidth;
     DEBUG_PRINTF("nBufferSize=%u", static_cast<unsigned>(s_nBufferSize));
 
-    s_pFramebuffer1 = new uint32_t[s_nBufferSize];
-    assert(s_pFramebuffer1 != nullptr);
-
-    s_pFramebuffer2 = new uint32_t[s_nBufferSize];
-    assert(s_pFramebuffer2 != nullptr);
-
-    DEBUG_PRINTF("%p %p", reinterpret_cast<void*>(s_pFramebuffer1), reinterpret_cast<void*>(s_pFramebuffer2));
-
-    for (uint32_t i = 0; i < s_nBufferSize; i++) {
-        s_pFramebuffer1[i] = 0;
-        s_pFramebuffer2[i] = 0;
-    }
+#ifdef CONFIG_HUB75_PACKED_SCAN
+    assert((columns_ == 64 || columns_ == 128) && rows_ == 32);
+    for (auto& buffer : s_buffers) buffer = new ScanWord[s_nBufferSize]{};
+    s_pFramebuffer1 = s_buffers[s_writer];
+    s_pFramebuffer2 = s_buffers[ScanQueue::kReader];
+#else
+    s_pFramebuffer1 = new ScanWord[s_nBufferSize]{};
+    s_pFramebuffer2 = new ScanWord[s_nBufferSize]{};
+#endif
 
     s_pTablePWM = new uint8_t[256];
     assert(s_pTablePWM != nullptr);
@@ -150,8 +168,12 @@ void RgbPanel::PlatformInit() {
 }
 
 void RgbPanel::PlatformCleanUp() {
+#ifdef CONFIG_HUB75_PACKED_SCAN
+    for (auto* buffer : s_buffers) delete[] buffer;
+#else
     delete[] s_pFramebuffer1;
     delete[] s_pFramebuffer2;
+#endif
     delete[] s_pTablePWM;
 }
 
@@ -190,20 +212,14 @@ void RgbPanel::Dump() {
         printf("[");
         for (uint32_t i = 0; i < columns_; i++) {
             const uint32_t kIndex = (row * columns_) + i;
-            printf("%x ", static_cast<unsigned>(s_pFramebuffer1[kIndex]));
+            printf("%x ", static_cast<unsigned>(s_pFramebuffer1[kIndex]) << kShift);
         }
         puts("]");
     }
 }
 
 void RgbPanel::Cls() {
-    auto lp = reinterpret_cast<uint64_t*>(s_pFramebuffer1);
-    uint32_t n = s_nBufferSize * 4;
-
-    while ((n / 8) > 0) {
-        *(lp++) = 0;
-        n -= 8;
-    }
+    std::fill_n(s_pFramebuffer1, s_nBufferSize, ScanWord{0});
 
     position_ = 0;
     line_ = 0;
@@ -218,8 +234,7 @@ uint32_t RgbPanel::GetShowCounter() {
 }
 
 uint32_t RgbPanel::GetUpdatesCounter() {
-    __DMB();
-    return s_nUpdatesCounter;
+    return __atomic_load_n(&s_nUpdatesCounter, __ATOMIC_RELAXED);
 }
 
 void RgbPanel::SetPixel(uint32_t column, uint32_t row, uint8_t red, uint8_t green, uint8_t blue) {
@@ -233,7 +248,7 @@ void RgbPanel::SetPixel(uint32_t column, uint32_t row, uint8_t red, uint8_t gree
         for (uint32_t pwm = 0; pwm < kPwmWidth; pwm++) {
             const uint32_t kIndex = kBaseIndex + (pwm * columns_);
 
-            uint32_t value = s_pFramebuffer1[kIndex];
+            uint32_t value = static_cast<uint32_t>(s_pFramebuffer1[kIndex]) << kShift;
 
             value &= ~((1U << HUB75B_R1) | (1U << HUB75B_G1) | (1U << HUB75B_B1));
 
@@ -249,7 +264,7 @@ void RgbPanel::SetPixel(uint32_t column, uint32_t row, uint8_t red, uint8_t gree
                 value |= (1U << HUB75B_B1);
             }
 
-            s_pFramebuffer1[kIndex] = value;
+            s_pFramebuffer1[kIndex] = static_cast<ScanWord>(value >> kShift);
         }
     } else {
         const uint32_t kBaseIndex = ((row - (rows_ / 2U)) * columns_ * kPwmWidth) + column;
@@ -257,7 +272,7 @@ void RgbPanel::SetPixel(uint32_t column, uint32_t row, uint8_t red, uint8_t gree
         for (uint32_t pwm = 0; pwm < kPwmWidth; pwm++) {
             const uint32_t kIndex = kBaseIndex + (pwm * columns_);
 
-            uint32_t value = s_pFramebuffer1[kIndex];
+            uint32_t value = static_cast<uint32_t>(s_pFramebuffer1[kIndex]) << kShift;
             value &= ~((1U << HUB75B_R2) | (1U << HUB75B_G2) | (1U << HUB75B_B2));
 
             if (s_pTablePWM[red] > pwm) {
@@ -272,7 +287,7 @@ void RgbPanel::SetPixel(uint32_t column, uint32_t row, uint8_t red, uint8_t gree
                 value |= (1U << HUB75B_B2);
             }
 
-            s_pFramebuffer1[kIndex] = value;
+            s_pFramebuffer1[kIndex] = static_cast<ScanWord>(value >> kShift);
         }
     }
 }
@@ -280,26 +295,50 @@ void RgbPanel::SetPixel(uint32_t column, uint32_t row, uint8_t red, uint8_t gree
 void RgbPanel::SetFrame(const uint8_t* rgb, bool halfDuty) {
     assert(rgb != nullptr);
     assert(rows_ % 2 == 0);
+#ifdef CONFIG_HUB75_PACKED_SCAN
+    const auto start = timing::Micros();
+    EncodePacked<HUB75B_R1, HUB75B_G1, HUB75B_B1, HUB75B_R2, HUB75B_G2, HUB75B_B2>(
+        s_pFramebuffer1, rgb, columns_, rows_, s_pTablePWM, halfDuty);
+    s_encodeMaxUs = std::max(s_encodeMaxUs, timing::Micros() - start);
+#else
     WaitForSwap();
     EncodeFrame<HUB75B_R1, HUB75B_G1, HUB75B_B1, HUB75B_R2, HUB75B_G2, HUB75B_B2>(
         s_pFramebuffer1, rgb, columns_, rows_, s_pTablePWM, halfDuty ? 1U << HUB75B_OE : 0);
+#endif
 }
 
+#ifdef CONFIG_HUB75_PACKED_SCAN
+uint32_t RgbPanel::GetReplacedCounter() const { return s_replaced; }
+uint32_t RgbPanel::GetEncodeMaxUs() const { return s_encodeMaxUs; }
+#endif
+
 void RgbPanel::WaitForSwap() {
+#ifdef CONFIG_HUB75_PACKED_SCAN
+    // Only shutdown needs to drain the queue.
+    while (s_queue.Pending()) {}
+#else
     do {
         __DMB();
     } while (s_bDoSwap);
     __DMB();
+#endif
 }
 
 void RgbPanel::Show() {
+#ifdef CONFIG_HUB75_PACKED_SCAN
+    if (s_queue.Publish(s_writer)) ++s_replaced;
+    s_pFramebuffer1 = s_buffers[s_writer];
+#else
     WaitForSwap();
-
     s_bDoSwap = true;
+#endif
     s_nShowCounter++;
 }
 
 void core1_task() {
+#ifdef CONFIG_HUB75_PACKED_SCAN
+    uint32_t reader = ScanQueue::kReader;
+#endif
     const uint32_t kMultiplier = s_nColumns * kPwmWidth;
 
     uint32_t gpio = H3_PIO_PORTA->DAT & ~((1U << HUB75B_R1) | (1U << HUB75B_G1) | (1U << HUB75B_B1) | (1U << HUB75B_R2) | (1U << HUB75B_G2) | (1U << HUB75B_B2));
@@ -312,6 +351,7 @@ void core1_task() {
     const uint32_t firstClock = s_nColumns == 128 ? 0 : clock;
     const uint32_t secondClock = firstClock ^ clock;
 
+    uint32_t refreshes = 0;
     for (;;) {
         // Sweep all row pairs at each level. Rows 15 and 16 now light
         // within one short sweep instead of at opposite ends of a frame.
@@ -323,9 +363,21 @@ void core1_task() {
                 const uint32_t first = gpio | firstClock;
                 const uint32_t second = gpio | secondClock;
                 for (uint32_t i = 0; i < s_nColumns; i++) {
-                    const uint32_t kValue = s_pFramebuffer2[index++];
-                    H3_PIO_PORTA->DAT = first | kValue;
-                    H3_PIO_PORTA->DAT = second | kValue;
+                    const uint32_t pins = s_pFramebuffer2[index++];
+#ifdef CONFIG_HUB75_PACKED_SCAN
+                    // Fold expansion into both ORRs. Keep the two ordered
+                    // GPIO writes adjacent, as on the original scan path.
+                    uint32_t setup, edge;
+                    asm("orr %0, %2, %4, lsl %5\n\t"
+                        "orr %1, %3, %4, lsl %5"
+                        : "=&r"(setup), "=r"(edge)
+                        : "r"(first), "r"(second), "r"(pins), "I"(kShift));
+                    H3_PIO_PORTA->DAT = setup;
+                    H3_PIO_PORTA->DAT = edge;
+#else
+                    H3_PIO_PORTA->DAT = first | pins;
+                    H3_PIO_PORTA->DAT = second | pins;
+#endif
                 }
 
                 /* Blank the display */
@@ -347,8 +399,10 @@ void core1_task() {
             }
         }
 
-        s_nUpdatesCounter = s_nUpdatesCounter + 1;
-
+        __atomic_store_n(&s_nUpdatesCounter, ++refreshes, __ATOMIC_RELAXED);
+#ifdef CONFIG_HUB75_PACKED_SCAN
+        if (s_queue.Acquire(reader)) s_pFramebuffer2 = s_buffers[reader];
+#else
         if (s_bDoSwap) {
             auto t = s_pFramebuffer1;
             s_pFramebuffer1 = s_pFramebuffer2;
@@ -356,5 +410,6 @@ void core1_task() {
             __DMB();
             s_bDoSwap = false;
         }
+#endif
     }
 }

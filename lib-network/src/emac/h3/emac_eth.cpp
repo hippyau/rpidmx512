@@ -30,7 +30,7 @@
 #include <cstdint>
 
 #include "h3.h"
-#include "emac.h"
+#include "rxring.h"
 #include "emac/emac_debug.h"
 #include "emac_counters.h"
 #include "firmware/debug/debug_dump.h"
@@ -43,50 +43,17 @@ extern struct CoherentRegion* p_coherent_region;
 
 namespace emac::eth {
 __attribute__((hot)) uint32_t Recv(uint8_t** packetp) {
-    uint32_t status;
-    uint32_t desc_num = p_coherent_region->rx_currdescnum;
-    struct EmacDmaDesc* desc_p = &p_coherent_region->rx_chain[desc_num];
-
-    status = desc_p->status;
-
-    /* Check for DMA own bit */
-    if (!(status & (1U << 31))) {
-        uint32_t length = (desc_p->status >> 16) & 0x3FFF;
-
-        if (length < 0x40) {
-            EMAC_DEBUG_PUTS("Bad Packet (length < 0x40)");
-			emac::eth::globals::counter.received_error++;
-            return 0;
-        } else {
-            if (length > CONFIG_ETH_RXSIZE) {
-                DEBUG_PRINTF("Received packet is too big (length=%u)\n", static_cast<unsigned>(length));
-				emac::eth::globals::counter.received_error++;
-				return 0;
-            }
-
-            *packetp = reinterpret_cast<uint8_t*>(desc_p->buf_addr);
-            debug::Dump(reinterpret_cast<void*>(*packetp), static_cast<uint16_t>(length));
-            emac::eth::globals::counter.received++;
-            return length;
-        }
-    }
-
-    return 0;
+    auto& ring = *p_coherent_region;
+    const auto length = ReceiveLength(ring, globals::counter.received_error);
+    if (length == 0) return 0;
+    *packetp = reinterpret_cast<uint8_t*>(ring.rx_chain[ring.rx_currdescnum].buf_addr);
+    debug::Dump(reinterpret_cast<void*>(*packetp), static_cast<uint16_t>(length));
+    ++globals::counter.received;
+    return length;
 }
 
 void FreePkt() {
-    auto desc_num = p_coherent_region->rx_currdescnum;
-    auto* desc_p = &p_coherent_region->rx_chain[desc_num];
-
-    /* Make the current descriptor valid again */
-    desc_p->status |= (1U << 31);
-
-    /* Move to next desc and wrap-around condition. */
-    if (++desc_num >= CONFIG_RX_DESCR_NUM) {
-        desc_num = 0;
-    }
-
-    p_coherent_region->rx_currdescnum = desc_num;
+    ReleaseRx(*p_coherent_region);
 }
 
 uint8_t* SendGetDmaBuffer() {
