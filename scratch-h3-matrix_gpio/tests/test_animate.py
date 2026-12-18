@@ -1,9 +1,29 @@
 import unittest
 
-from animate import SYNC, alignment_frame, packets, render, sync_packet, timing_frame
+from animate import (SYNC, alignment_frame, cadence_frame, packets, ramp_frame,
+                     render, sync_packet, timing_frame)
 
 
 class AnimationTest(unittest.TestCase):
+    def test_ramp(self):
+        start = 16
+        for leg, direction in enumerate((1, -1)):
+            for stage, speed in enumerate((0, 10, 20, 40, 80, 120, 0)):
+                for step in range(120):
+                    frame = ramp_frame(leg * 840 + stage * 120 + step)
+                    x = (start + direction * (step * speed // 40)) % 64
+                    row = bytes(x * 3) + bytes([255] * 3) + bytes((63 - x) * 3)
+                    self.assertEqual(frame.crop((0, 10, 64, 27)).tobytes(), row * 17)
+                start += direction * 3 * speed
+
+    def test_cadence(self):
+        for i in range(320):
+            frame = cadence_frame(i)
+            for lane in range(2):
+                hold = 1 if lane == i // 160 else 2
+                x = i // hold * hold % 64
+                self.assertEqual(frame.getpixel((x, 16 * lane + 5)), (255, 255, 255))
+
     def test_sync(self):
         cid = bytes(range(16))
         data = list(packets(timing_frame(1).tobytes(), 257, cid, sync=SYNC))

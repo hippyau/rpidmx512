@@ -86,3 +86,26 @@ swaps buffers after all levels have been shown. The threshold order spreads
 short pulses through the refresh. This reduces the interval between lighting
 rows 15 and 16 at a given level from 1,260 row slots to 15. It does not
 change the number of pulses for a given color value or the input frame rate.
+
+### Motion width tests
+
+Keep the network stream at 40 fps and the sync delay fixed for both tests.
+
+```sh
+python3 tests/animate.py --ramp --target 192.168.1.142 --sync-delay-ms 8
+python3 tests/animate.py --cadence --target 192.168.1.142 --sync-delay-ms 8 --loops 4
+```
+
+The 42-second ramp shows a single white column. The cyan number gives its
+speed in pixels per second. Each stage lasts three seconds at 0, 10, 20, 40,
+80, 120 and 0, first going right and then left. Compare the moving line with
+the fixed white marks above and below. At 40 fps the three fastest steps move
+one, two and three columns per frame. Try tracking the line and then looking
+at the fixed marks. Check both stationary holds for a persistent second edge.
+
+The cadence test moves two lines at 40 pixels per second. The cyan lane
+advances one pixel every 25 ms. The amber lane advances two pixels every
+50 ms. The lanes exchange positions every four seconds. If a difference
+follows the color marker, it tracks the update rate. If it stays on one
+half, investigate that part of the panel. Both lines are one column wide
+in every transmitted frame. The test does not change the GPIO scan rate.

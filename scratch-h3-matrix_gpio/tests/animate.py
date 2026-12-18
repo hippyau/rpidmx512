@@ -15,6 +15,42 @@ FRAMES = FPS * 12
 SLOTS = 510
 SYNC = 63999
 TIMING_FPS = 40
+RAMP_SPEEDS = (0, 10, 20, 40, 80, 120, 0)
+STAGE_SECONDS = 3
+RAMP_LEG = len(RAMP_SPEEDS) * STAGE_SECONDS * TIMING_FPS
+
+
+def ramp_frame(index):
+    """Increase speed in exact steps, then retrace the path in reverse."""
+    leg, tick = divmod(index, RAMP_LEG)
+    stage, step = divmod(tick, STAGE_SECONDS * TIMING_FPS)
+    speed = RAMP_SPEEDS[stage]
+    distance = sum(RAMP_SPEEDS[:stage]) * STAGE_SECONDS + step * speed // TIMING_FPS
+    if leg % 2:
+        distance = sum(RAMP_SPEEDS) * STAGE_SECONDS - distance
+    x = (16 + distance) % SIZE[0]
+    image = Image.new("RGB", SIZE)
+    draw = ImageDraw.Draw(image)
+    draw.text((0, -1), str(speed), "#44dcff")
+    draw.line((x, 10, x, 26), "white")
+    draw.line((32, 0, 32, 7), "white")
+    draw.line((32, 29, 32, 31), "white")
+    return image
+
+
+def cadence_frame(index):
+    """Same speed in both lanes, with one lane held for two frames per step."""
+    image = Image.new("RGB", SIZE)
+    draw = ImageDraw.Draw(image)
+    swap = (index // (4 * TIMING_FPS)) % 2
+    for lane in range(2):
+        hold = 1 if lane == swap else 2
+        x = (index // hold * hold) % SIZE[0]
+        y = 16 * lane
+        draw.line((x, y + 1, x, y + 10), "white")
+        # Cyan identifies the 40 Hz lane. Amber identifies the 20 Hz lane.
+        draw.line((29, y + 13, 34, y + 13), "#00ccff" if hold == 1 else "#ffa000")
+    return image
 
 
 def timing_frame(index):
@@ -157,6 +193,8 @@ def main():
     parser.add_argument("--preview", type=Path, help="save an enlarged animated GIF")
     parser.add_argument("--loops", type=int, default=1)
     pattern = parser.add_mutually_exclusive_group()
+    pattern.add_argument("--ramp", action="store_true", help="0 to 120 pixels/s in both directions")
+    pattern.add_argument("--cadence", action="store_true", help="compare 20 and 40 updates/s at equal speed")
     pattern.add_argument("--alignment", action="store_true", help="hold, move right, hold, move left")
     pattern.add_argument("--timing", action="store_true", help="64-frame timing sweep at 40 fps")
     parser.add_argument("--no-sync", action="store_true", help="publish on universe 13 for comparison")
@@ -165,7 +203,11 @@ def main():
     args = parser.parse_args()
     if not (args.target or args.preview) or args.loops < 1:
         parser.error("provide --target or --preview and a positive loop count")
-    if args.alignment:
+    if args.ramp:
+        fps, render_frame, count = TIMING_FPS, ramp_frame, 2 * RAMP_LEG
+    elif args.cadence:
+        fps, render_frame, count = TIMING_FPS, cadence_frame, 8 * TIMING_FPS
+    elif args.alignment:
         fps, render_frame, count = TIMING_FPS, alignment_frame, 8 * TIMING_FPS
     elif args.timing:
         fps, render_frame, count = TIMING_FPS, timing_frame, 64
