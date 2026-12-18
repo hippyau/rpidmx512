@@ -33,6 +33,7 @@ struct DmxNodeParamsConst {
     static constexpr char kFileName[] = "dmxnode.json";
 
     static constexpr auto kNodeName = json::MakeKey("node_name");
+    static constexpr auto kPanelBrightness = json::MakeKey("panel_brightness");
     static constexpr auto kFailsafe = json::MakeKey("failsafe");
     static constexpr auto kDisableMergeTimeout = json::MakeKey("disable_merge_timeout");
     static constexpr auto kDmxStartAddress = json::MakeKey("dmx_start_address");

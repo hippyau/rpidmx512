@@ -564,7 +564,8 @@ struct RgbPanel {
     uint8_t chain;
     uint8_t type;
     uint16_t start_universe;
-    uint8_t reserved[6];
+    uint8_t brightness; // 1..100 percent, zero defaults to 100
+    uint8_t reserved[5];
 } PACKED;
 
 static_assert(sizeof(RgbPanel) == kRgbPanelSize);

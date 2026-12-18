@@ -53,14 +53,26 @@ class RgbPanelDmx final : public RgbPanel {
 
     void Sync(uint32_t) {}
     void Sync();
-    void Blackout(bool blackout);
-    void FullOn();
+    void OnDataLoss(dmxnode::FailSafe mode);
+    void SetBrightness(uint8_t percent);
+    uint8_t GetBrightness() const { return brightness_; }
+    const char* GetState() const;
+    uint8_t GetPeak() const;
+
     void SetOutputStyle(uint32_t, dmxnode::OutputStyle) {}
     dmxnode::OutputStyle GetOutputStyle(uint32_t) const { return dmxnode::OutputStyle::kDelta; }
 
    private:
     void Update(uint32_t port, const uint8_t* data, uint32_t length, bool publish);
-    uint8_t pixels_[kColumns * kRows * 3]{};
+    enum class State { Waiting, Live, Hold, Blackout, White };
+    void Render();
+    static constexpr uint32_t kBytes = kColumns * kRows * 3;
+    uint8_t pixels_[kBytes]{};
+    uint8_t last_[kBytes]{};
+    uint8_t output_[kBytes]{};
+    uint8_t brightness_{100};
+    State state_{State::Waiting};
+    bool pending_{false};
 };
 
 #endif // RGBPANELDMX_H_

@@ -214,7 +214,11 @@ constexpr Info kFileInfos[] = {
     ENTRY(config::GetGlobal, config::SetGlobal, nullptr, "config/global", "Global", nullptr), 
 	ENTRY(config::GetNetwork, config::SetNetwork, nullptr, "config/network", "Network", nullptr),
 #ifdef DISPLAY_UDF
+#ifdef OUTPUT_DMX_RGBPANEL
+    ENTRY(config::GetDisplayUdf, config::SetDisplayUdf, nullptr, "config/display", "Status display (OLED)", nullptr),
+#else
     ENTRY(config::GetDisplayUdf, config::SetDisplayUdf, nullptr, "config/display", "Display", nullptr),
+#endif
 #endif // DISPLAY_UDF
 // Config Node
 #if defined(DMXNODE_TYPE_ARTNET) || defined(DMXNODE_TYPE_E131)

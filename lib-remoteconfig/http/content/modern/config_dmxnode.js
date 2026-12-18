@@ -45,6 +45,35 @@ window.dmxnode = {
             </form>
         `;
 
+        const isPanel = json.panel_brightness !== undefined;
+        const form = div.querySelector("form");
+        if (isPanel) {
+            const nodeName = form.querySelector('[data-key="node_name"]');
+            nodeName.required = false;
+            nodeName.maxLength = 63;
+            const mode = form.querySelector('[data-key="failsafe"]');
+            mode.replaceChildren(new Option("Hold last frame", "hold"),
+                                 new Option("Blackout", "off"),
+                                 new Option("White at panel brightness", "on"));
+            mode.parentElement.insertAdjacentHTML("afterend", `
+                <div class="row"><label>Signal loss</label>
+                    <span>After ${json.failsafe_timeout_ms / 1000} s without data or on stream termination</span>
+                </div>
+                <div class="row"><label for="panel_brightness">Panel brightness (%)</label>
+                    <input id="panel_brightness" data-key="panel_brightness" type="number" min="1" max="100" required>
+                </div>
+                <div class="row"><label>Panel output</label>
+                    <output></output><button type="button">Refresh</button>
+                </div>
+            `);
+            const showState = data => {
+                form.querySelector("output").textContent = data
+                    ? data.panel_state + " (peak " + data.panel_peak + "/255)" : "Unavailable";
+            };
+            showState(json);
+            form.querySelector('button[type="button"]').onclick = async () => showState(await getJSON(path));
+        }
+
         const portsContainer = div.querySelector(".ports-container");
 
         for (let i = 0; i < suffixes.length; i++) {
@@ -92,8 +121,10 @@ window.dmxnode = {
         }
 
         document.getElementById("modules").appendChild(div);
-        div.querySelector("form").onsubmit = () => {
-            saveDataKeyForm(path, div);
+        form.onsubmit = () => {
+            saveDataKeyForm(path, div, isPanel ? {
+                afterPost: () => form.querySelector('button[type="button"]').click()
+            } : {});
             return false;
         };
 

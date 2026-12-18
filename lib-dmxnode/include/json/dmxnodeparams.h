@@ -60,6 +60,9 @@ class DmxNodeParams : public JsonParamsBase<DmxNodeParams> {
     [[nodiscard]] dmxnode::OutputStyle GetOutputStyleSet(uint8_t mask) const { return (store_dmxnode.output_style & mask) == mask ? dmxnode::OutputStyle::kConstant : dmxnode::OutputStyle::kDelta; }
 
     static void SetNodeName(std::string_view value);
+#ifdef OUTPUT_DMX_RGBPANEL
+    static void SetPanelBrightness(std::string_view value);
+#endif
     static void SetFailsafe(std::string_view value);
     static void SetDisableMergeTimeout(std::string_view value);
     static void SetLabelPort(std::string_view key, std::string_view value);
@@ -70,6 +73,9 @@ class DmxNodeParams : public JsonParamsBase<DmxNodeParams> {
 
     static constexpr json::Key kDmxNodeKeys[] = {
         MakeKey(SetNodeName, DmxNodeParamsConst::kNodeName),
+#ifdef OUTPUT_DMX_RGBPANEL
+        MakeKey(SetPanelBrightness, DmxNodeParamsConst::kPanelBrightness),
+#endif
         MakeKey(SetFailsafe, DmxNodeParamsConst::kFailsafe),
         MakeKey(SetDisableMergeTimeout, DmxNodeParamsConst::kDisableMergeTimeout),
 #ifdef DMX_MAX_PORTS

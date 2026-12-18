@@ -1,0 +1,92 @@
+"""Live HUB75 test. Temporarily changes failsafe and brightness and clears the panel."""
+import argparse
+import http.client
+import json
+import socket
+import time
+import uuid
+
+from animate import SYNC, packets, sync_packet
+
+
+def run(target):
+    def api(path="dmxnode", **settings):
+        connection = http.client.HTTPConnection(target, timeout=3)
+        try:
+            connection.request("POST" if settings else "GET", "/json/config/" + path,
+                               json.dumps(settings) if settings else None,
+                               {"Content-Type": "application/json"})
+            response = connection.getresponse()
+            data = response.read()
+            if response.status != 200:
+                raise RuntimeError((response.status, data))
+            if not settings:
+                return json.loads(data)
+        finally:
+            connection.close()
+
+    def check(**expected):
+        cfg = api()
+        for key, value in expected.items():
+            if cfg[key] != value:
+                raise RuntimeError((expected, cfg))
+        return cfg
+
+    if api("e131") != {"start_universe": 1, "universe_count": 13}:
+        raise RuntimeError("This test needs the default panel range 1 through 13")
+    original = api()
+    if original["panel_state"] == "live" or original["failsafe"] != "hold":
+        raise RuntimeError("Stop other senders and select Hold before this test")
+    brightness = original["panel_brightness"]
+    cid = uuid.uuid4().bytes
+    seq = 0
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+        sock.connect((target, 5568))
+
+        def frame(red, sync=SYNC, options=0):
+            nonlocal seq
+            rgb = bytes([red, 0, 0]) * 2048
+            for packet in packets(rgb, seq, cid, options, sync):
+                sock.send(packet)
+            time.sleep(0.008)
+            if sync and not options:
+                sock.send(sync_packet(seq, cid, sync))
+            seq += 1
+            time.sleep(0.05)
+
+        try:
+            api(panel_brightness=5)
+            check(panel_brightness=5)
+            for mode, state, peak in [("hold", "hold", 8), ("off", "blackout", 0), ("on", "white", 12)]:
+                api(failsafe=mode)
+                check(failsafe=mode, panel_brightness=5)
+                frame(160)
+                check(panel_state="live", panel_peak=8)
+                start = time.monotonic()
+                while time.monotonic() - start < 2.7:
+                    # Sync without RGB data must neither defer nor cancel failsafe.
+                    sock.send(sync_packet(seq, cid, SYNC))
+                    seq += 1
+                    if time.monotonic() - start < 2.1:
+                        check(panel_state="live", panel_peak=8)
+                    time.sleep(0.15)
+                check(panel_state=state, panel_peak=peak)
+                frame(100, sync=0)
+                check(panel_state="live", panel_peak=5)
+                frame(0, sync=0, options=0x40)
+                check(panel_state=state, panel_peak=5 if mode == "hold" else peak)
+                print(mode, "timeout, recovery and termination passed", flush=True)
+        finally:
+            api(failsafe="hold")
+            check(failsafe="hold")
+            frame(0, sync=0)
+            frame(0, sync=0, options=0x40)
+            check(panel_peak=0)
+            api(panel_brightness=brightness)
+            check(failsafe="hold", panel_brightness=brightness, panel_peak=0)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--target", required=True)
+    run(parser.parse_args().target)

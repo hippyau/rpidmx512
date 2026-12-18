@@ -54,7 +54,20 @@ void DmxNodeParams::SetNodeName(std::string_view value) {
     common::CopyString(store_dmxnode.node_name, value);
 }
 
+#ifdef OUTPUT_DMX_RGBPANEL
+void DmxNodeParams::SetPanelBrightness(std::string_view value) {
+    if (value.empty() || value.size() > 3 || value.find_first_not_of("0123456789") != std::string_view::npos) return;
+    uint8_t percent;
+    if (ParseInRange<uint32_t>(value, 1, 100, &percent)) {
+        ConfigStore::Instance().RgbPanelUpdate(&common::store::RgbPanel::brightness, percent);
+    }
+}
+#endif
+
 void DmxNodeParams::SetFailsafe(std::string_view value) {
+#ifdef OUTPUT_DMX_RGBPANEL
+    if (value != dmxnode::failsafe::kHold && value != dmxnode::failsafe::kOff && value != dmxnode::failsafe::kOn) return;
+#endif
     store_dmxnode.fail_safe = std::to_underlying(dmxnode::GetFailsafe(value));
 }
 
@@ -121,7 +134,17 @@ void DmxNodeParams::Set() {
     assert(dmx_node != nullptr);
 
     dmx_node->SetLongName(reinterpret_cast<char*>(store_dmxnode.node_name));
-    dmx_node->SetFailSafe(static_cast<dmxnode::FailSafe>(store_dmxnode.fail_safe));
+    auto failsafe = static_cast<dmxnode::FailSafe>(store_dmxnode.fail_safe);
+#ifdef OUTPUT_DMX_RGBPANEL
+    if (failsafe != dmxnode::FailSafe::kOn && failsafe != dmxnode::FailSafe::kOff) {
+        failsafe = dmxnode::FailSafe::kHold;
+    }
+    // The output is attached after the node loads its initial configuration.
+    if (auto* panel = dmx_node->GetOutput()) {
+        panel->SetBrightness(ConfigStore::Instance().RgbPanelGet(&common::store::RgbPanel::brightness));
+    }
+#endif
+    dmx_node->SetFailSafe(failsafe);
     dmx_node->SetDisableMergeTimeout(common::IsFlagSet(store_dmxnode.flags, Flags::Flag::kDisableMergeTimeout));
 
     if constexpr (dmxnode::kConfigPortCount != 0) {

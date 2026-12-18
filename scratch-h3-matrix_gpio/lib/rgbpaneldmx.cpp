@@ -31,32 +31,68 @@ void RgbPanelDmx::Update(uint32_t port, const uint8_t* data, uint32_t length, bo
         return;
     }
 
-    constexpr uint32_t kBytes = kPixelsPerUniverse * 3;
-    const auto offset = port * kBytes;
-    const auto count = std::min({length, kBytes, kColumns * kRows * 3 - offset});
+    constexpr uint32_t kPortBytes = kPixelsPerUniverse * 3;
+    const auto offset = port * kPortBytes;
+    const auto count = std::min({length, kPortBytes, kBytes - offset});
     memcpy(pixels_ + offset, data, count - count % 3);
 
+    pending_ = true;
     if (publish && port == kUniverses - 1) {
         Sync();
     }
 }
 
 void RgbPanelDmx::Sync() {
-    SetFrame(pixels_);
+    if (!pending_) return; // Late sync packets must not cancel failsafe.
+    pending_ = false;
+    memcpy(last_, pixels_, kBytes);
+    state_ = State::Live;
+    Render();
+}
+
+void RgbPanelDmx::OnDataLoss(dmxnode::FailSafe mode) {
+    // Discard any incomplete frame. Never merge failsafe white into live RGB.
+    pending_ = false;
+    memcpy(pixels_, last_, kBytes);
+    if (mode == dmxnode::FailSafe::kHold) {
+        state_ = State::Hold;
+        return;
+    }
+    state_ = mode == dmxnode::FailSafe::kOn ? State::White : State::Blackout;
+    Render();
+}
+
+void RgbPanelDmx::SetBrightness(uint8_t percent) {
+    if (percent == 0 || percent > 100 || brightness_ == percent) return;
+    brightness_ = percent;
+    if (state_ != State::Waiting) Render();
+}
+
+void RgbPanelDmx::Render() {
+    if (state_ == State::White || state_ == State::Blackout) {
+        memset(output_, state_ == State::White ? 255 * brightness_ / 100 : 0, kBytes);
+    } else if (brightness_ == 100) {
+        memcpy(output_, last_, kBytes);
+    } else {
+        for (uint32_t i = 0; i < kBytes; ++i) {
+            output_[i] = static_cast<uint8_t>(last_[i] * brightness_ / 100);
+        }
+    }
+    SetFrame(output_);
     Show();
 }
 
-void RgbPanelDmx::Blackout(bool blackout) {
-    if (blackout) {
-        WaitForSwap();
-        Cls();
-        Show();
-    } else {
-        Sync();
+const char* RgbPanelDmx::GetState() const {
+    switch (state_) {
+        case State::Waiting: return "waiting";
+        case State::Live: return "live";
+        case State::Hold: return "hold";
+        case State::Blackout: return "blackout";
+        case State::White: return "white";
     }
+    return "unknown";
 }
 
-void RgbPanelDmx::FullOn() {
-    memset(pixels_, 255, sizeof(pixels_));
-    Sync();
+uint8_t RgbPanelDmx::GetPeak() const {
+    return *std::max_element(output_, output_ + kBytes);
 }

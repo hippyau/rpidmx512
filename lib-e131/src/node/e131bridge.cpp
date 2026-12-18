@@ -509,7 +509,7 @@ void E131Bridge::HandleSynchronization() {
         return;
     }
 
-    state_.synchronization_time = packet_millis_;
+    state_.synchronization_time = current_millis_;
 
     for (uint32_t port_index = 0; port_index < dmxnode::kMaxPorts; port_index++) {
         if (output_port_[port_index].is_data_pending) {
@@ -540,9 +540,10 @@ void E131Bridge::InputUdp(const uint8_t* buffer, [[maybe_unused]] uint32_t size,
     }
 
     current_millis_ = timing::Millis();
+#ifndef OUTPUT_DMX_RGBPANEL
     packet_millis_ = current_millis_;
-
     state_.is_network_data_loss = false;
+#endif
 
     if (state_.is_synchronized && !state_.is_forced_synchronized) {
         if ((current_millis_ - state_.synchronization_time) >= static_cast<uint32_t>(e131::kNetworkDataLossTimeoutSeconds * 1000)) {
@@ -724,6 +725,16 @@ void E131Bridge::HandleDmx() {
             state_.priority = data.frame_layer.priority;
         }
 
+#ifdef OUTPUT_DMX_RGBPANEL
+        // Only usable data from an accepted source resets the panel timeout.
+        // Synchronization, preview, other universes and termination do not.
+        if (kDmxSlots < 3 || kDmxSlots > dmxnode::kUniverseSize ||
+            (kIpA != 0 && kIpB != 0 && !kIsSourceA && !kIsSourceB)) {
+            continue;
+        }
+        packet_millis_ = current_millis_;
+        state_.is_network_data_loss = false;
+#endif
         if ((kIpA == 0) && (kIpB == 0)) {
             // printf("1. First package from Source\n");
             source_a.ip = ip_address_from_;
@@ -841,6 +852,12 @@ void E131Bridge::SetNetworkDataLossCondition(bool source_a, bool source_b) {
     state_.is_changed = true;
     auto do_failsafe = false;
 
+#ifdef OUTPUT_DMX_RGBPANEL
+    // The single-source termination path must reset sync and priority too.
+    if (!state_.is_merge_mode) {
+        source_a = source_b = true;
+    }
+#endif
     if (source_a && source_b) {
         state_.is_network_data_loss = true;
         state_.is_merge_mode = false;
@@ -849,7 +866,8 @@ void E131Bridge::SetNetworkDataLossCondition(bool source_a, bool source_b) {
         state_.priority = e131::priority::kLowest;
 
         for (uint32_t i = 0; i < dmxnode::kMaxPorts; i++) {
-            if (output_port_[i].is_transmitting) {
+            if (output_port_[i].is_transmitting || output_port_[i].is_data_pending) {
+                output_port_[i].is_data_pending = false;
                 do_failsafe = true;
                 output_port_[i].source_a.ip = 0;
                 memset(output_port_[i].source_a.cid, 0, e117::kCidLength);
@@ -885,6 +903,9 @@ void E131Bridge::SetNetworkDataLossCondition(bool source_a, bool source_b) {
     }
 
     if (do_failsafe) {
+#ifdef OUTPUT_DMX_RGBPANEL
+        dmxnode_output_type_->OnDataLoss(state_.failsafe);
+#else
         switch (state_.failsafe) {
             case dmxnode::FailSafe::kHold:
                 break;
@@ -899,6 +920,7 @@ void E131Bridge::SetNetworkDataLossCondition(bool source_a, bool source_b) {
                 assert(false && "Invalid state_.failsafe");
                 break;
         }
+#endif
     }
 
     state_.receiving_dmx &= static_cast<uint8_t>(~(1U << static_cast<uint8_t>(dmxnode::Direction::kOutput)));

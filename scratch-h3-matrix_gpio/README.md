@@ -134,3 +134,33 @@ center-crops to 2:1, uses the video's average frame rate up to 40 fps,
 and unicasts RGB video and sync packets directly to the board at 35% brightness
 with an 8 ms sync delay. Audio stays
 off. The panel clears at the end or on Ctrl+C.
+
+## Panel settings and loss of signal
+
+Open `/config` and use **DMX Node** for the HUB75 brightness limit (1–100%)
+and failsafe. The node name is optional. **Status display (OLED)** controls
+the separate text display. The panel geometry stays fixed at 64×32.
+
+| Failsafe | Result on loss of the single sACN source |
+| --- | --- |
+| Hold last frame | Keep the last published frame |
+| Blackout | Turn off every pixel |
+| White at panel brightness | Show solid white at the brightness limit |
+
+The panel starts blank. Failsafe applies after 2.5 seconds without accepted
+RGB data, or immediately on stream termination. The timer covers the panel
+as a whole. Losing a single universe while others continue does not trigger
+it. Sync packets alone cannot keep the stream alive. The next published
+frame resumes normal output. The merge timeout setting applies to multiple
+sources and is separate from this timer.
+
+Use **Refresh** under **Panel output** to see the state and highest channel
+value sent to the panel driver. These are also returned by
+`GET /json/config/dmxnode` as `panel_state` and `panel_peak`. This reports
+firmware output, not measured light. The normal animation and video senders
+send black before terminating, so Hold will keep black in that case.
+
+For a live test, stop other senders, select Hold and use universes 1–13.
+Run `python3 -B tests/failsafe.py --target 192.168.1.142`. It temporarily sets
+brightness to 5%, tests all three modes and recovery, then clears the panel
+and restores Hold and the previous brightness.

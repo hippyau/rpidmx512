@@ -53,12 +53,30 @@ int main() {
     assert(frame[6123] == 6123 % 251 && frame.back() == 6143 % 251);
 
     const auto saved = frame;
-    panel.Blackout(true);
+    // A staged frame must not leak through a late sync or into recovery.
+    panel.SetData<false>(0, partial, 3);
+    panel.OnDataLoss(dmxnode::FailSafe::kHold);
+    panel.Sync();
+    assert(frame == saved && shows == 2);
+    panel.OnDataLoss(dmxnode::FailSafe::kOff);
+    panel.Sync();
+    assert(panel.GetPeak() == 0 && shows == 3);
     for (auto value : frame) assert(value == 0);
-    panel.Blackout(false);
+    panel.SetData<true>(12, partial, 3);
     assert(frame == saved);
-    panel.FullOn();
+    panel.SetBrightness(5);
+    panel.SetBrightness(0);
+    panel.SetBrightness(101);
+    assert(panel.GetBrightness() == 5);
+    panel.OnDataLoss(dmxnode::FailSafe::kOn);
+    for (auto value : frame) assert(value == 12);
+    panel.Sync();
+    assert(panel.GetPeak() == 12);
+    panel.SetBrightness(100);
     for (auto value : frame) assert(value == 255);
+    panel.SetData<false>(12, partial, 3);
+    panel.Sync();
+    assert(frame == saved && std::string_view(panel.GetState()) == "live");
 
     assert(rgbpanel::GetType(std::string_view{"hub75!", 5}) == rgbpanel::Types::kHuB75);
     assert(rgbpanel::GetType("HUB75!") == rgbpanel::Types::kUndefined);
