@@ -36,3 +36,20 @@ in-memory panel.
 
 The original project was inspired by
 [opi-allwinner-h3-rgb-led-matrix](https://github.com/mrfaptastic/opi-allwinner-h3-rgb-led-matrix).
+
+## Animated hardware test
+
+Run from this directory with Python 3 and Pillow installed. Generate a local
+preview or stream directly to the receiver's current IP address.
+
+```sh
+python3 tests/animate.py --preview sunset.gif
+python3 tests/animate.py --target 192.168.1.142 --loops 3
+```
+
+Each 12-second loop starts with red, green and blue horizontal bands and a
+white line moving left to right. A sailboat then crosses a sunset. Check for
+swapped colors, broken rows and gaps in the moving line. The preview shows
+full colors. The sender scales channel values to 35% and sends 25 frames per
+second over unicast sACN. It sends black and terminates the streams on normal
+exit or Ctrl+C. Stop any other sACN source for these universes before testing.
