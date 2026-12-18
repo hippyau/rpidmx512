@@ -1,4 +1,4 @@
-"""Render a 64x32 test loop and optionally stream it to one HUB75 node."""
+"""Render a HUB75 test loop and optionally stream it to one HUB75 node."""
 import argparse
 from math import sin, tau
 from pathlib import Path
@@ -10,6 +10,7 @@ import uuid
 from PIL import Image, ImageDraw
 
 SIZE = (64, 32)
+STACK = (64, 64)
 FPS = 25
 FRAMES = FPS * 12
 SLOTS = 510
@@ -18,6 +19,44 @@ TIMING_FPS = 40
 RAMP_SPEEDS = (0, 10, 20, 40, 80, 120, 0)
 STAGE_SECONDS = 3
 RAMP_LEG = len(RAMP_SPEEDS) * STAGE_SECONDS * TIMING_FPS
+
+
+def universe_count(size):
+    return (size[0] * size[1] * 3 + SLOTS - 1) // SLOTS
+
+
+def receiver_layout(config):
+    """Follow the running range even when a different layout is pending reboot."""
+    if not isinstance(config, dict):
+        raise ValueError("Missing panel configuration")
+    start = config.get("active_start_universe", config.get("start_universe"))
+    count = config.get("universe_count")
+    for size in (SIZE, STACK):
+        if count == universe_count(size) and type(start) is int and 1 <= start <= 64000 - count:
+            return size, start
+    raise ValueError("Invalid or unsupported panel range")
+
+
+def identify_frame(side="both"):
+    """Portrait pair with independent orientation marks on each tile."""
+    image = Image.new("RGB", STACK)
+    draw = ImageDraw.Draw(image)
+    tiles = (
+        ("left", 0, (255, 0, 0), (4, 12, 20, 4, 4, 4, 31)),
+        ("right", 32, (0, 255, 0), (14, 17, 1, 2, 4, 8, 31)),
+    )
+    for name, x, color, digit in tiles:
+        if side not in ("both", name):
+            continue
+        draw.rectangle((x+1, 1, x+30, 62), outline=color)
+        draw.polygon([(x+15, 4), (x+8, 11), (x+13, 11), (x+13, 16),
+                      (x+17, 16), (x+17, 11), (x+22, 11)], fill="white")
+        for y, row in enumerate(digit):
+            for i in range(5):
+                if row & (16 >> i):
+                    draw.rectangle((x+6+i*4, 22+y*4, x+9+i*4, 25+y*4), fill=color)
+        draw.rectangle((x+4, 56, x+27, 58), fill="blue")
+    return image
 
 
 def ramp_frame(index):
@@ -147,7 +186,7 @@ def packets(rgb, seq, cid, options=0, sync=0, start_universe=1):
         yield root + framing + dmp + data
 
 
-def stream(target, frames, loops, fps=FPS, sync=SYNC, sync_delay_ms=0, unicast_sync=False):
+def stream(target, frames, loops, fps=FPS, sync=SYNC, sync_delay_ms=0, unicast_sync=False, start_universe=1):
     cid = uuid.uuid4().bytes
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
         sync_target = (target, 5568)
@@ -160,7 +199,7 @@ def stream(target, frames, loops, fps=FPS, sync=SYNC, sync_delay_ms=0, unicast_s
             sync_target = (f"239.255.{sync >> 8}.{sync & 255}", 5568)
 
         def send(rgb, seq, options=0):
-            for packet in packets(rgb, seq, cid, options, sync):
+            for packet in packets(rgb, seq, cid, options, sync, start_universe):
                 sock.sendto(packet, (target, 5568))
             if sync and not options:
                 if sync_delay_ms:
@@ -183,7 +222,7 @@ def stream(target, frames, loops, fps=FPS, sync=SYNC, sync_delay_ms=0, unicast_s
                     time.sleep(deadline - now)
                 print(f"Sent {seq} frames to {target}, {late} missed deadlines", flush=True)
         finally:
-            black = bytes(64 * 32 * 3)
+            black = bytes(len(frames[0]))
             for i in range(6):
                 send(black, seq + i, 0 if i < 3 else 0x40)
                 time.sleep(1 / fps)
@@ -195,17 +234,22 @@ def main():
     parser.add_argument("--preview", type=Path, help="save an enlarged animated GIF")
     parser.add_argument("--loops", type=int, default=1)
     pattern = parser.add_mutually_exclusive_group()
+    pattern.add_argument("--identify", choices=("both", "left", "right"),
+                         help="label portrait panels on a 64x64 canvas for 15 seconds")
     pattern.add_argument("--ramp", action="store_true", help="0 to 120 pixels/s in both directions")
     pattern.add_argument("--cadence", action="store_true", help="compare 20 and 40 updates/s at equal speed")
     pattern.add_argument("--alignment", action="store_true", help="hold, move right, hold, move left")
     pattern.add_argument("--timing", action="store_true", help="64-frame timing sweep at 40 fps")
-    parser.add_argument("--no-sync", action="store_true", help="publish on universe 13 for comparison")
+    parser.add_argument("--no-sync", action="store_true", help="publish on the last universe for comparison")
     parser.add_argument("--sync-delay-ms", type=float, default=0,
                         help="allow data packets to arrive before multicast sync")
     args = parser.parse_args()
     if not (args.target or args.preview) or args.loops < 1:
         parser.error("provide --target or --preview and a positive loop count")
-    if args.ramp:
+    if args.identify:
+        fps, count = 4, 60
+        frames = [identify_frame(args.identify)] * count
+    elif args.ramp:
         fps, render_frame, count = TIMING_FPS, ramp_frame, 2 * RAMP_LEG
     elif args.cadence:
         fps, render_frame, count = TIMING_FPS, cadence_frame, 8 * TIMING_FPS
@@ -217,9 +261,10 @@ def main():
         fps, render_frame, count = FPS, render, FRAMES
     if not 0 <= args.sync_delay_ms < 1000 / fps or (args.no_sync and args.sync_delay_ms):
         parser.error("sync delay must be nonnegative, shorter than a frame and used with sync")
-    frames = [render_frame(i) for i in range(count)]
+    if not args.identify:
+        frames = [render_frame(i) for i in range(count)]
     if args.preview:
-        images = [f.resize((384, 192), Image.Resampling.NEAREST) for f in frames]
+        images = [f.resize((384, 6 * f.height), Image.Resampling.NEAREST) for f in frames]
         images[0].save(args.preview, save_all=True, append_images=images[1:],
                        duration=[10 * (round((i+1)*100/fps) - round(i*100/fps))
                                  for i in range(len(images))], loop=0, optimize=False)

@@ -58,7 +58,9 @@ uint32_t GetList(char* out_buffer, uint32_t out_buffer_size) {
     }
 #endif // DMXNODE_NODETYPE_DEFINED
 
-#ifdef DMXNODE_PORTS
+#ifdef OUTPUT_DMX_RGBPANEL
+    const auto kPortCount = DmxNodeNodeType::Get()->GetActiveOutputPorts();
+#elif defined(DMXNODE_PORTS)
     constexpr uint32_t kPortCount = DMXNODE_PORTS;
 #else
     constexpr uint32_t kPortCount = 0U;

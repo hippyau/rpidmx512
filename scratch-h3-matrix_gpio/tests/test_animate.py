@@ -1,10 +1,21 @@
 import unittest
 
-from animate import (SYNC, alignment_frame, cadence_frame, packets, ramp_frame,
+from animate import (SYNC, identify_frame, alignment_frame, cadence_frame, packets, ramp_frame,
                      render, sync_packet, timing_frame)
 
 
 class AnimationTest(unittest.TestCase):
+    def test_identify(self):
+        both = identify_frame()
+        self.assertEqual(both.size, (64, 64))
+        self.assertEqual(both.getpixel((1, 1)), (255, 0, 0))
+        self.assertEqual(both.getpixel((33, 1)), (0, 255, 0))
+        for side, x in (("left", 0), ("right", 32)):
+            single = identify_frame(side)
+            area = (x, 0, x + 32, 64)
+            self.assertEqual(single.crop(area).tobytes(), both.crop(area).tobytes())
+            self.assertIsNone(single.crop((32-x, 0, 64-x, 64)).getbbox())
+
     def test_ramp(self):
         start = 16
         for leg, direction in enumerate((1, -1)):

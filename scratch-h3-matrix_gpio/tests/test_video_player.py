@@ -13,6 +13,7 @@ from PyQt5.QtCore import Qt, QPoint
 from PyQt5.QtTest import QTest
 from video_player import QApplication, Player
 from PIL import Image
+from animate import SIZE, STACK, receiver_layout
 from player_engine import BLACK, SOURCE, Gst, PanelOutput, check_video_buffer, render_frame
 
 
@@ -96,6 +97,39 @@ class FramingTest(unittest.TestCase):
 
 
 class OutputTest(unittest.TestCase):
+    def test_active_receiver_range(self):
+        self.assertEqual(receiver_layout(dict(start_universe=5, universe_count=13)), (SIZE, 5))
+        self.assertEqual(receiver_layout(dict(start_universe=1, active_start_universe=63975,
+                                              universe_count=25, panel_count=1, reboot_required=True)),
+                         (STACK, 63975))
+        for first, count in ((0, 25), (63976, 25), (63988, 13), (1, 26), (None, 13)):
+            with self.assertRaises(ValueError):
+                receiver_layout(dict(start_universe=first, universe_count=count))
+
+    def test_stack_sync_and_disconnect(self):
+        pixels = render_frame(Image.new("RGB", SOURCE, "red"), 1, "H fit", 100, panel_size=STACK)
+        self.assertEqual(len(pixels), 12288)
+        self.assertEqual(Image.frombytes("RGB", STACK, pixels).getbbox(), (0, 16, 64, 48))
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as receiver:
+            receiver.bind(("127.0.0.4", 5568))
+            receiver.settimeout(2)
+            output = PanelOutput()
+            output.brightness(100)
+            try:
+                output.target = ("127.0.0.4", 63975)
+                output.update(pixels)
+                data = [receiver.recv(1024) for _ in range(25)]
+                self.assertEqual([int.from_bytes(p[113:115], "big") for p in data], list(range(63975, 64000)))
+                self.assertEqual(len(data[-1]), 126 + 48)
+                self.assertEqual(b"".join(p[126:] for p in data), pixels)
+                self.assertEqual(int.from_bytes(receiver.recv(1024)[45:47], "big"), 1)
+            finally:
+                output.close()
+            self.assertEqual(b"".join(receiver.recv(1024)[126:] for _ in range(25)), bytes(12288))
+            self.assertEqual(len(receiver.recv(1024)), 49)
+            for _ in range(75):
+                self.assertEqual(receiver.recv(1024)[112], 0x40)
+
     def test_level_sync_and_disconnect(self):
         with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as receiver:
             receiver.bind(("127.0.0.3", 5568))
@@ -128,6 +162,29 @@ class PlayerTest(unittest.TestCase):
         while not predicate():
             self.assertLess(time.monotonic(), deadline, self.player.status.text())
             QTest.qWait(20)
+
+    def test_detect_pair(self):
+        self.app = QApplication.instance() or QApplication([])
+        w = self.player = Player()
+        self.addCleanup(w.close)
+        w.send.setChecked(False)
+        w.orientation.setCurrentIndex(1)
+        for wiring in range(16):
+            w.apply_layout(STACK, 7, {"panel_wiring": wiring})
+            self.assertEqual(w.preview.panel_size, STACK)
+            self.assertEqual(w.preview.rotation, 0)
+            self.assertEqual(w.engine.rotation, 0)
+            self.assertEqual(w.first.value(), 7)
+            order = ("Left", "Right") if wiring >= 8 else ("Top", "Bottom")
+            self.assertEqual(w.preview.order, order[::-1] if wiring % 2 else order)
+            self.assertIn(" → ".join(w.preview.order), w.details.text())
+        w.host.setText("192.168.1.100")
+        self.assertFalse(w.preview.order)
+        w.apply_layout(STACK, 1, {"panel_wiring": 8, "reboot_required": True})
+        self.assertFalse(w.preview.order)
+        w.apply_layout(SIZE, 1, {"panel_wiring": 8})
+        self.assertFalse(w.preview.order)
+        self.assertEqual(w.preview.panel_size, SIZE)
 
     def test_queue_and_transport(self):
         self.app = QApplication.instance() or QApplication([])
@@ -171,6 +228,12 @@ class PlayerTest(unittest.TestCase):
             QTest.mouseDClick(w.crop_view, Qt.LeftButton, pos=r.center())
             self.assertEqual(w.engine.crop, (0, 0, 0, 0))
             self.assertTrue(w.engine.paused)
+            w.orientation.setCurrentIndex(3)
+            self.assertEqual(w.preview.panel_size, STACK)
+            self.assertEqual(len(w.preview.frame), 12288)
+            self.assertEqual(w.first.maximum(), 63975)
+            w.orientation.setCurrentIndex(0)
+            self.assertEqual(len(w.preview.frame), 6144)
             w.down.click()
             self.assertIs(w.current, w.queue.item(1))
             w.up.click()

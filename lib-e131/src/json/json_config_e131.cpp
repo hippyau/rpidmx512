@@ -28,6 +28,9 @@
 #include <string_view>
 
 #include "e131bridge.h"
+#ifdef OUTPUT_DMX_RGBPANEL
+#include "configstore.h"
+#endif
 #include "json/e131params.h"
 #include "json/e131paramsconst.h"
 #include "json/json_helpers.h"
@@ -41,8 +44,18 @@ namespace json::config {
 uint32_t GetE131([[maybe_unused]] char* buffer, [[maybe_unused]] uint32_t length) {
 #ifdef OUTPUT_DMX_RGBPANEL
     return json::helpers::Serialize(buffer, length, [&](JsonDoc& doc) {
-        doc[E131ParamsConst::kStartUniverse.name] = static_cast<uint32_t>(E131Bridge::Get()->GetUniverse(0));
-        doc["universe_count"] = dmxnode::kMaxPorts;
+        common::store::RgbPanel settings;
+        ConfigStore::Instance().Copy(&settings, &ConfigurationStore::rgb_panel);
+        const auto panels = RgbPanelDmx::PanelCount(settings.chain);
+        const auto count = RgbPanelDmx::Universes(panels);
+        const auto* bridge = E131Bridge::Get();
+        doc[E131ParamsConst::kPanelCount.name] = static_cast<uint32_t>(panels);
+        doc[E131ParamsConst::kPanelWiring.name] = static_cast<uint32_t>(settings.wiring <= 15 ? settings.wiring : 0);
+        doc[E131ParamsConst::kStartUniverse.name] = settings.start_universe && settings.start_universe + count - 1 <= e131::universe::kMax
+            ? static_cast<uint32_t>(settings.start_universe) : 1U;
+        doc["active_start_universe"] = static_cast<uint32_t>(bridge->GetUniverse(0));
+        doc["universe_count"] = bridge->GetActiveOutputPorts();
+        doc["reboot_required"] = count != bridge->GetActiveOutputPorts();
     });
 #elif defined(DMX_MAX_PORTS)
     return json::helpers::Serialize(buffer, length, [&](JsonDoc& doc) {

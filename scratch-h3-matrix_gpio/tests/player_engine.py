@@ -11,7 +11,7 @@ from gi.repository import Gst, GstVideo
 from PIL import Image
 from PyQt5.QtCore import QObject, QTimer, pyqtSignal
 
-from animate import SIZE, SYNC, packets, sync_packet
+from animate import SIZE, SLOTS, SYNC, packets, sync_packet
 
 Gst.init(None)
 SYNC_DELAY = 0.008
@@ -42,10 +42,10 @@ def check_video_buffer(pad, info):
     return Gst.PadProbeReturn.OK
 
 
-def render_frame(image, ratio, mode, scale, crop=NO_CROP, rotation=0):
+def render_frame(image, ratio, mode, scale, crop=NO_CROP, rotation=0, panel_size=SIZE):
     """Crop first, fit in viewer coordinates, then undo the panel's physical rotation."""
     left, top, right, bottom = crop
-    width, height = SIZE[::-1] if rotation else SIZE
+    width, height = panel_size[::-1] if rotation else panel_size
     # GStreamer's pixel aspect describes the uncropped 2:1 intermediate.
     if crop != NO_CROP:
         # Exclude the trimmed pixels from the resampling filter at each edge.
@@ -109,6 +109,7 @@ class PanelOutput(threading.Thread):
         cid = uuid.uuid4().bytes
         seq = 0
         active = None
+        blank = BLACK
         with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
             sock.settimeout(0.04)
 
@@ -116,7 +117,7 @@ class PanelOutput(threading.Thread):
                 nonlocal seq
                 host, first = destination
                 addr = (host, 5568)
-                sync = SYNC if first + 12 < SYNC else 1
+                sync = SYNC if first + (len(frame) - 1) // SLOTS < SYNC else 1
                 seq = (seq + 1) % 256
                 for packet in packets(frame, seq, cid, 0x40 if terminated else 0, sync, first):
                     sock.sendto(packet, addr)
@@ -131,12 +132,14 @@ class PanelOutput(threading.Thread):
                 frame = self.frame
                 target = self.target if frame is not None and not closing else None
                 try:
-                    if active and active != target:
+                    if active and (active != target or len(frame) != len(blank)):
                         old, active = active, None
-                        send(old, BLACK)
+                        send(old, blank)
                         for _ in range(3):
-                            send(old, BLACK, True)
+                            send(old, blank, True)
                     if target:
+                        if len(blank) != len(frame):
+                            blank = bytes(len(frame))
                         active = target
                         send(target, frame.translate(self.levels))
                         self.sent += 1
@@ -161,6 +164,7 @@ class Playback(QObject):
         self.scale = 100
         self.crop = NO_CROP
         self.rotation = 0
+        self.panel_size = SIZE
         self.pipeline = None
         self.paused = False
         self.volume = 0.5
@@ -215,15 +219,16 @@ class Playback(QObject):
             self.render()
         return Gst.FlowReturn.OK
 
-    def set_framing(self, mode, scale, crop=NO_CROP, rotation=0):
+    def set_framing(self, mode, scale, crop=NO_CROP, rotation=0, panel_size=SIZE):
         with self.render_lock:
             self.mode, self.scale = mode, scale
             self.crop, self.rotation = crop, rotation
+            self.panel_size = panel_size
             if self.source:
                 self.render()
 
     def render(self):
-        self.output.update(render_frame(*self.source, self.mode, self.scale, self.crop, self.rotation))
+        self.output.update(render_frame(*self.source, self.mode, self.scale, self.crop, self.rotation, self.panel_size))
         self.frame_ready.emit()
 
     def poll(self):

@@ -1,10 +1,12 @@
 // Host test for the real mapper with an in-memory replacement for the H3 GPIO driver.
 #include <array>
 #include <cassert>
+#include <utility>
 #include "rgbpaneldmx.h"
 
 namespace {
 std::array<uint8_t, 64 * 32 * 3> frame{};
+std::array<uint8_t, 64 * 64 * 3> chain{};
 unsigned shows;
 bool pending;
 }
@@ -21,10 +23,116 @@ void RgbPanel::Show() {
 void RgbPanel::SetPixel(uint32_t, uint32_t, uint8_t, uint8_t, uint8_t) { assert(false); }
 void RgbPanel::SetFrame(const uint8_t* rgb) {
     WaitForSwap();
-    memcpy(frame.data(), rgb, frame.size());
+    if (GetColumns() == 128) memcpy(chain.data(), rgb, chain.size());
+    else memcpy(frame.data(), rgb, frame.size());
 }
 
-int main() {
+void TestStack() {
+    RgbPanelDmx panel(2);
+    assert(panel.GetColumns() == 128 && panel.GetRows() == 32 && panel.UniverseCount() == 25);
+    decltype(chain) logical{};
+    for (unsigned y = 0; y < 64; ++y) {
+        for (unsigned x = 0; x < 64; ++x) {
+            unsigned i = (y * 64 + x) * 3;
+            logical[i] = x;
+            logical[i+1] = y;
+            logical[i+2] = 255 - y;
+        }
+    }
+    for (unsigned port = 0; port < 25; ++port) {
+        assert(shows == 0);
+        panel.SetData<true>(port, logical.data() + port * 510, port == 24 ? 48 : 510);
+    }
+    assert(shows == 1);
+    for (unsigned wiring = 0; wiring < 16; ++wiring) {
+        panel.SetWiring(wiring);
+        for (unsigned i = 0; i < 4096; ++i) {
+            const bool near = i % 128 >= 64;
+            const bool bottom = near == bool(wiring & 1);
+            const bool rotate = wiring & (bottom ? 4 : 2);
+            unsigned local = (i / 128) * 64 + i % 64;
+            if (rotate) local = 2047 - local;
+            const unsigned source = (wiring & 8)
+                ? (local % 64) * 64 + (bottom ? 32 : 0) + 31 - local / 64
+                : (bottom ? 2048 : 0) + local;
+            assert(memcmp(&chain[i * 3], &logical[source * 3], 3) == 0);
+        }
+    }
+    // Calibration follows the physical connector even when the layout flips.
+    const auto uncalibrated = chain;
+    common::store::PanelMatch match{};
+    match.independent = 255; // erased extension in a pre-upgrade store
+    match.red_gain = 1;
+    panel.SetCalibration({}, false, match);
+    assert(!panel.IsIndependent() && chain == uncalibrated);
+    match.independent = 1;
+    match.brightness = 50;
+    match.gamma_tenths = 20;
+    match.green_gain = 51;
+    match.blue_gain = 101;
+    common::store::RgbPanel first{};
+    first.brightness = 75;
+    panel.SetCalibration(first, true, match);
+    assert(panel.IsIndependent() && panel.IsPreview());
+    // Every address on the near and far panels receives the same input.
+    // Changing profiles while a solid field is active must use raw grey.
+    panel.SetWiring(8);
+    for (auto [name, value] : {std::pair{"grey25", 64}, {"grey50", 128}, {"grey75", 191}}) {
+        panel.SetPattern(name);
+        const auto calibrated = chain;
+        panel.SetCalibration({}, true);
+        for (auto channel : chain) assert(channel == value);
+        const int curved = (value * value + 127) / 255;
+        for (unsigned i = 0; i < 4096; ++i) {
+            for (int c = 0; c < 3; ++c) {
+                assert(calibrated[i * 3 + c] == (i % 128 >= 64 ? value * 75 / 100 : curved * c / 4));
+            }
+        }
+        panel.SetCalibration(first, true, match);
+        assert(chain == calibrated);
+    }
+    panel.SetPattern("match");
+    for (unsigned wiring = 0; wiring < 16; ++wiring) {
+        panel.SetWiring(wiring);
+        const auto calibrated = chain;
+        panel.SetCalibration({}, true);
+        for (unsigned i = 0; i < 4096; ++i) {
+            for (unsigned c = 0; c < 3; ++c) {
+                const unsigned raw = chain[3 * i + c];
+                const unsigned curved = (raw * raw + 127) / 255;
+                const unsigned expected = i % 128 >= 64 ? raw * 75 / 100 : curved * c / 4;
+                assert(calibrated[3 * i + c] == expected);
+            }
+        }
+        panel.SetCalibration(first, true, match);
+        assert(chain == calibrated);
+    }
+    panel.SetCalibration(first, false, match);
+    assert(panel.IsIndependent() && !panel.IsPreview());
+    panel.SetCalibration({}, true);
+    assert(panel.IsPreview() && !panel.IsIndependent());
+    panel.SetCalibration({});
+    panel.SetPattern("off");
+    assert(chain == uncalibrated);
+    panel.SetWiring(0);
+    panel.SetPattern("grid");
+    assert(chain[0] == 255 && chain[1] == 255);
+    panel.SetPattern("off");
+    const auto saved = chain;
+    const uint8_t pixel[] = {255, 128, 100};
+    panel.SetData<false>(24, pixel, 3);
+    assert(chain == saved);
+    panel.Sync();
+    assert(memcmp(chain.data() + (31 * 128 + 48) * 3, pixel, 3) == 0);
+    panel.OnDataLoss(dmxnode::FailSafe::kOff);
+    for (auto value : chain) assert(value == 0);
+}
+
+int main(int argc, char**) {
+    if (argc > 1) {
+        TestStack();
+        return 0;
+    }
     RgbPanelDmx panel;
     static_assert(panel.kUniverses == 13);
     using namespace std::string_view_literals;

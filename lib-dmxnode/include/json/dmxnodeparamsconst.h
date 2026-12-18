@@ -38,6 +38,12 @@ struct DmxNodeParamsConst {
     static constexpr auto kPanelRedGain = json::MakeKey("panel_red_gain");
     static constexpr auto kPanelGreenGain = json::MakeKey("panel_green_gain");
     static constexpr auto kPanelBlueGain = json::MakeKey("panel_blue_gain");
+    static constexpr auto kIndependent = json::MakeKey("panel_independent");
+    static constexpr auto kPanel2Brightness = json::MakeKey("panel2_brightness");
+    static constexpr auto kPanel2Gamma = json::MakeKey("panel2_gamma_tenths");
+    static constexpr auto kPanel2RedGain = json::MakeKey("panel2_red_gain");
+    static constexpr auto kPanel2GreenGain = json::MakeKey("panel2_green_gain");
+    static constexpr auto kPanel2BlueGain = json::MakeKey("panel2_blue_gain");
     static constexpr auto kFailsafe = json::MakeKey("failsafe");
     static constexpr auto kDisableMergeTimeout = json::MakeKey("disable_merge_timeout");
     static constexpr auto kDmxStartAddress = json::MakeKey("dmx_start_address");

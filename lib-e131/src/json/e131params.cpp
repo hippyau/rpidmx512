@@ -24,6 +24,7 @@
 
 #include <cstdint>
 #include <string_view>
+#include <type_traits>
 
 #include "json/json_parsehelper.h"
 #include "e131bridge.h"
@@ -40,16 +41,18 @@
 namespace json {
 #ifdef OUTPUT_DMX_RGBPANEL
 namespace {
-constexpr uint32_t kMaxStart = e131::universe::kMax - dmxnode::kMaxPorts + 1;
+common::store::RgbPanel settings;
+bool invalid;
 
-void SetStartUniverse(std::string_view value) {
-    if (value.empty() || value.size() > 5 || value.find_first_not_of("0123456789") != std::string_view::npos) {
+template <auto Field, uint32_t Low, uint32_t High>
+void ParsePanelField(std::string_view value) {
+    uint32_t parsed;
+    if (value.empty() || value.size() > 5 || value.find_first_not_of("0123456789") != std::string_view::npos ||
+        !ParseInRange<uint32_t>(value, Low, High, &parsed)) {
+        invalid = true;
         return;
     }
-    uint16_t start;
-    if (ParseInRange<uint32_t>(value, e131::universe::kDefault, kMaxStart, &start)) {
-        ConfigStore::Instance().RgbPanelUpdate(&common::store::RgbPanel::start_universe, start);
-    }
+    settings.*Field = static_cast<std::remove_reference_t<decltype(settings.*Field)>>(parsed);
 }
 } // namespace
 #endif
@@ -66,8 +69,19 @@ void E131Params::SetPriority(std::string_view key, std::string_view value) {
 
 void E131Params::Store([[maybe_unused]] std::string_view buffer) {
 #ifdef OUTPUT_DMX_RGBPANEL
-    static constexpr json::Key keys[] = {MakeKey(SetStartUniverse, E131ParamsConst::kStartUniverse)};
+    using Panel = common::store::RgbPanel;
+    static constexpr json::Key keys[] = {
+        MakeKey(ParsePanelField<&Panel::start_universe, 1, e131::universe::kMax>, E131ParamsConst::kStartUniverse),
+        MakeKey(ParsePanelField<&Panel::chain, 1, 2>, E131ParamsConst::kPanelCount),
+        MakeKey(ParsePanelField<&Panel::wiring, 0, 15>, E131ParamsConst::kPanelWiring)
+    };
+    ConfigStore::Instance().Copy(&settings, &ConfigurationStore::rgb_panel);
+    if (settings.start_universe == 0 || settings.start_universe > e131::universe::kMax) settings.start_universe = 1;
+    invalid = false;
     ParseJsonWithTable(buffer, keys);
+    if (!invalid && settings.start_universe + RgbPanelDmx::Universes(settings.chain) - 1 <= e131::universe::kMax) {
+        ConfigStore::Instance().Store(&settings, &ConfigurationStore::rgb_panel);
+    }
 #elif defined(DMX_MAX_PORTS)
     ParseJsonWithTable(buffer, kE131PriorityKeys);
     ConfigStore::Instance().Store(&store_dmxnode, &ConfigurationStore::dmx_node);
@@ -76,13 +90,18 @@ void E131Params::Store([[maybe_unused]] std::string_view buffer) {
 
 void E131Params::Set() {
 #ifdef OUTPUT_DMX_RGBPANEL
-    // One contiguous range drives the panel, independent of physical DMX ports.
-    auto start = ConfigStore::Instance().RgbPanelGet(&common::store::RgbPanel::start_universe);
-    if (start < e131::universe::kDefault || start > kMaxStart) {
-        start = e131::universe::kDefault;
+    auto* bridge = E131Bridge::Get();
+    ConfigStore::Instance().Copy(&settings, &ConfigurationStore::rgb_panel);
+    const auto count = RgbPanelDmx::Universes(settings.chain);
+    if (auto* panel = bridge->GetOutput()) {
+        // Keep the old range intact until the scan buffers are rebuilt at boot.
+        if (panel->UniverseCount() != count) return;
+        panel->SetWiring(settings.wiring);
     }
-    for (uint32_t port = 0; port < dmxnode::kMaxPorts; ++port) {
-        E131Bridge::Get()->SetUniverse(port, dmxnode::Direction::kOutput, static_cast<uint16_t>(start + port));
+    auto start = settings.start_universe;
+    if (!start || start + count - 1 > e131::universe::kMax) start = e131::universe::kDefault;
+    for (uint32_t port = 0; port < count; ++port) {
+        bridge->SetUniverse(port, dmxnode::Direction::kOutput, static_cast<uint16_t>(start + port));
     }
 #endif
     if constexpr (dmxnode::kConfigPortCount != 0) {

@@ -569,10 +569,22 @@ struct RgbPanel {
     uint8_t red_gain; // gains stored as percent + 1 so unset differs from 0%
     uint8_t green_gain;
     uint8_t blue_gain;
-    uint8_t reserved;
+    uint8_t wiring; // HUB75 bits: bottom/right first, flip top/left, flip bottom/right, portrait
 } PACKED;
 
 static_assert(sizeof(RgbPanel) == kRgbPanelSize);
+
+// Appended to the store so existing settings keep their offsets. Only
+// independent == 1 opts in. Older flash images can contain erased bytes.
+struct PanelMatch {
+    uint8_t independent;
+    uint8_t brightness;
+    uint8_t gamma_tenths;
+    uint8_t red_gain;
+    uint8_t green_gain;
+    uint8_t blue_gain;
+    uint8_t reserved[2];
+} PACKED;
 
 struct Widget {
     uint32_t set_list;
@@ -740,6 +752,7 @@ struct ConfigurationStore {
     common::store::Midi midi;
     common::store::RgbPanel rgb_panel;
     common::store::Widget widget;
+    common::store::PanelMatch panel_match;
 } PACKED;
 
 static_assert(offsetof(ConfigurationStore, global) == 16, "Wrong offset: global");

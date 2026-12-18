@@ -59,26 +59,39 @@ namespace {
 // The JSON parser uses synchronous function callbacks. Parse into a copy
 // so a live preview cannot schedule a config-store erase or write.
 common::store::RgbPanel panel_settings;
+common::store::PanelMatch panel_match;
 
-template <uint8_t common::store::RgbPanel::* Field, uint32_t Low, uint32_t High, uint8_t Offset = 0>
+template <auto& Settings, auto Field, uint32_t Low, uint32_t High, uint8_t Offset = 0>
 void SetPanelValue(std::string_view value) {
     if (value.empty() || value.size() > 3 || value.find_first_not_of("0123456789") != std::string_view::npos) return;
     uint8_t parsed;
     if (ParseInRange<uint32_t>(value, Low, High, &parsed)) {
-        panel_settings.*Field = static_cast<uint8_t>(parsed + Offset);
+        Settings.*Field = static_cast<uint8_t>(parsed + Offset);
     }
 }
 
 void ParsePanel(std::string_view buffer) {
     using Settings = common::store::RgbPanel;
+    using Match = common::store::PanelMatch;
     static constexpr Key keys[] = {
-        MakeKey(SetPanelValue<&Settings::brightness, 1, 100>, DmxNodeParamsConst::kPanelBrightness),
-        MakeKey(SetPanelValue<&Settings::gamma_tenths, 10, 30>, DmxNodeParamsConst::kPanelGamma),
-        MakeKey(SetPanelValue<&Settings::red_gain, 0, 100, 1>, DmxNodeParamsConst::kPanelRedGain),
-        MakeKey(SetPanelValue<&Settings::green_gain, 0, 100, 1>, DmxNodeParamsConst::kPanelGreenGain),
-        MakeKey(SetPanelValue<&Settings::blue_gain, 0, 100, 1>, DmxNodeParamsConst::kPanelBlueGain),
+        MakeKey(SetPanelValue<panel_settings, &Settings::brightness, 1, 100>, DmxNodeParamsConst::kPanelBrightness),
+        MakeKey(SetPanelValue<panel_settings, &Settings::gamma_tenths, 10, 30>, DmxNodeParamsConst::kPanelGamma),
+        MakeKey(SetPanelValue<panel_settings, &Settings::red_gain, 0, 100, 1>, DmxNodeParamsConst::kPanelRedGain),
+        MakeKey(SetPanelValue<panel_settings, &Settings::green_gain, 0, 100, 1>, DmxNodeParamsConst::kPanelGreenGain),
+        MakeKey(SetPanelValue<panel_settings, &Settings::blue_gain, 0, 100, 1>, DmxNodeParamsConst::kPanelBlueGain),
+        MakeKey(SetPanelValue<panel_match, &Match::independent, 0, 1>, DmxNodeParamsConst::kIndependent),
+        MakeKey(SetPanelValue<panel_match, &Match::brightness, 1, 100>, DmxNodeParamsConst::kPanel2Brightness),
+        MakeKey(SetPanelValue<panel_match, &Match::gamma_tenths, 10, 30>, DmxNodeParamsConst::kPanel2Gamma),
+        MakeKey(SetPanelValue<panel_match, &Match::red_gain, 0, 100, 1>, DmxNodeParamsConst::kPanel2RedGain),
+        MakeKey(SetPanelValue<panel_match, &Match::green_gain, 0, 100, 1>, DmxNodeParamsConst::kPanel2GreenGain),
+        MakeKey(SetPanelValue<panel_match, &Match::blue_gain, 0, 100, 1>, DmxNodeParamsConst::kPanel2BlueGain),
     };
     ConfigStore::Instance().Copy(&panel_settings, &ConfigurationStore::rgb_panel);
+    ConfigStore::Instance().Copy(&panel_match, &ConfigurationStore::panel_match);
+    if (panel_match.independent != 1) {
+        panel_match = {0, panel_settings.brightness, panel_settings.gamma_tenths,
+                       panel_settings.red_gain, panel_settings.green_gain, panel_settings.blue_gain, {}};
+    }
     ParseJsonWithTable(buffer, keys);
 }
 } // namespace
@@ -95,7 +108,7 @@ void SetPanelPattern(const char* buffer, uint32_t size) {
 void PreviewPanel(const char* buffer, uint32_t size) {
     ParsePanel({buffer, size});
     if (auto* panel = DmxNodeNodeType::Get()->GetOutput()) {
-        panel->SetCalibration(panel_settings, true);
+        panel->SetCalibration(panel_settings, true, panel_match);
     }
 }
 } // namespace action
@@ -163,6 +176,7 @@ void DmxNodeParams::Store(std::string_view buffer) {
 #ifdef OUTPUT_DMX_RGBPANEL
     ParsePanel(buffer);
     ConfigStore::Instance().Store(&panel_settings, &ConfigurationStore::rgb_panel);
+    ConfigStore::Instance().Store(&panel_match, &ConfigurationStore::panel_match);
 #endif
     ParseJsonWithTable(buffer, kDmxNodeKeys);
     ConfigStore::Instance().Store(&store_dmxnode, &ConfigurationStore::dmx_node);
@@ -186,7 +200,9 @@ void DmxNodeParams::Set() {
     if (auto* panel = dmx_node->GetOutput()) {
         common::store::RgbPanel settings;
         ConfigStore::Instance().Copy(&settings, &ConfigurationStore::rgb_panel);
-        panel->SetCalibration(settings);
+        common::store::PanelMatch match;
+        ConfigStore::Instance().Copy(&match, &ConfigurationStore::panel_match);
+        panel->SetCalibration(settings, false, match);
     }
 #endif
     dmx_node->SetFailSafe(failsafe);

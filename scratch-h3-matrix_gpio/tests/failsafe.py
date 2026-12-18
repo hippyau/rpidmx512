@@ -32,9 +32,12 @@ def run(target):
                 raise RuntimeError((expected, cfg))
         return cfg
 
-    if api("e131") != {"start_universe": 1, "universe_count": 13}:
-        raise RuntimeError("This test needs the default panel range 1 through 13")
+    e131 = api("e131")
+    if e131["start_universe"] != 1 or e131["reboot_required"]:
+        raise RuntimeError("Set the first universe to 1 and apply any pending reboot first")
     original = api()
+    if original.get("panel_preview"):
+        raise RuntimeError("Save or revert the calibration preview before this test")
     if original["panel_pattern"] != "off":
         raise RuntimeError("Return to sACN before this test")
     if original["panel_state"] == "live" or original["failsafe"] != "hold":
@@ -42,6 +45,10 @@ def run(target):
     neutral = dict(panel_brightness=5, panel_gamma_tenths=10,
                    panel_red_gain=100, panel_green_gain=100, panel_blue_gain=100)
     calibration = {key: original[key] for key in neutral}
+    if "panel_independent" in original:
+        neutral["panel_independent"] = 0
+        calibration["panel_independent"] = original["panel_independent"]
+        calibration.update({k: v for k, v in original.items() if k.startswith("panel2_")})
     cid = uuid.uuid4().bytes
     seq = 0
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
@@ -49,7 +56,7 @@ def run(target):
 
         def frame(red, sync=SYNC, options=0):
             nonlocal seq
-            rgb = bytes([red, 0, 0]) * 2048
+            rgb = bytes([red, 0, 0]) * (2048 * e131["panel_count"])
             for packet in packets(rgb, seq, cid, options, sync):
                 sock.send(packet)
             time.sleep(0.008)

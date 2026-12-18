@@ -13,7 +13,7 @@
 #include "firmware/firmwareversion.h"
 #include "software_version.h"
 
-static_assert(dmxnode::kMaxPorts == RgbPanelDmx::kUniverses);
+static_assert(dmxnode::kMaxPorts == RgbPanelDmx::kDoubleUniverses);
 
 namespace board {
 void RebootHandler() {
@@ -34,16 +34,19 @@ int main() {
     fw.Print();
 
     DmxNodeNode node;
-    static RgbPanelDmx matrix;
     common::store::RgbPanel settings;
     config_store.Copy(&settings, &ConfigurationStore::rgb_panel);
-    matrix.SetCalibration(settings);
+    static RgbPanelDmx matrix(settings.chain);
+    matrix.SetWiring(settings.wiring);
+    common::store::PanelMatch match;
+    config_store.Copy(&match, &ConfigurationStore::panel_match);
+    matrix.SetCalibration(settings, false, match);
     matrix.Start();
     matrix.Print();
     node.SetOutput(&matrix);
     node.Print();
 
-    display.SetTitle("sACN HUB75 64x32");
+    display.SetTitle(matrix.GetChain() == 2 ? "sACN HUB75 64x64" : "sACN HUB75 64x32");
     display.Set(2, displayudf::Labels::kIp);
     display.Set(3, displayudf::Labels::kHostname);
     display.Set(4, displayudf::Labels::kVersion);
@@ -51,7 +54,7 @@ int main() {
     display_params.Load();
     display_params.SetAndShow();
 
-    RemoteConfig remote_config(remoteconfig::Output::RGBPANEL, matrix.kUniverses);
+    RemoteConfig remote_config(remoteconfig::Output::RGBPANEL, matrix.UniverseCount());
     node.Start();
     watchdog::Init();
     auto last_report = timing::Millis();

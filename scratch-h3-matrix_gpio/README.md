@@ -1,6 +1,7 @@
 # Orange Pi Zero HUB75 pixel mapper
 
-This bare-metal H3 firmware drives one 64×32 RGB panel with A–D row addressing.
+This bare-metal H3 firmware drives one 64×32 panel or two matching 64×32
+HUB75 panels forming a 64×64 square. Both use A–D row addressing.
 See the [H3 GPIO assignments](../lib-rgbpanel/src/h3/rgbpanel.cpp#L47).
 Core 1 refreshes the panel while the main core receives sACN (E1.31).
 
@@ -8,20 +9,40 @@ Core 1 refreshes the panel while the main core receives sACN (E1.31).
 
 Send RGB triples in row order, starting at the top left and moving right.
 Each universe starts on a red channel. The default starting universe is 1.
-Open `http://<board-ip>/config` and
-use **sACN E1.31** to select a starting universe from 1 through 63987.
-The board subscribes to 13 consecutive universes. Changes take effect on
-save. The example senders use the default range below.
+Open `http://<board-ip>/config` and choose **sACN E1.31 → Display**.
+The default is **64 × 32 · Single**. To add a second panel, connect the
+first panel’s HUB75 OUT to the second panel’s IN and select **Two stacked**
+for landscape panels or **Side by side** for portrait panels. Under **First
+connected**, select the panel wired directly to the Orange Pi. Choose each
+panel’s physical rotation as viewed from the front. Save, then reboot when
+changing panel count. Wiring changes apply on Save with two active panels.
+The grid should have a yellow outer border and no yellow at the centre seam.
+If a portrait panel has yellow along the seam, reverse its rotation. Use **DMX Node →
+Test pattern → RGB + grey ramps** to check orientation. The red band belongs
+at the top, grey at the bottom, with all four bands increasing left to right.
 
-`GET /json/config/e131` returns the current `start_universe` and read-only
-`universe_count`. To restore the default, POST `{"start_universe":1}` to
-the same path as JSON. Invalid values leave the range unchanged. Read back
-the settings to verify changes.
+| Canvas | Start range | Full universes (510 slots each) | Last universe |
+| --- | --- | --- | --- |
+| 64×32 | 1–63987 | 12 | 24 slots (8 pixels) |
+| 64×64 | 1–63975 | 24 | 48 slots (16 pixels) |
 
-| Universes | Channels used per universe | Pixels per universe |
-| --- | --- | --- |
-| 1–12 | 1–510 | 170 |
-| 13 | 1–24 | 8 |
+Send one continuous row-major image. In stacked mode, the 13th universe
+contains the last eight pixels of the top panel followed by 162 pixels of
+the bottom panel. Both panels share failsafe and default to the same calibration. The driver
+shifts 128 columns on each row pair in either dual layout, roughly halving the
+scan refresh rate. The physical row addressing stays at 16 pairs.
+
+POST `{"panel_count":2,"panel_wiring":0,"start_universe":1}` as JSON to
+`/json/config/e131` for two upright panels with the top connected first.
+For `panel_wiring`, add 1 for bottom first, 2 to rotate the top panel,
+and 4 to rotate the bottom panel. In portrait mode start with 8 (left first,
+both clockwise), add 1 for right first, 2 for counterclockwise left and
+4 for counterclockwise right. For example, right first with both panels
+clockwise uses 9 and right first with both counterclockwise uses 15.
+POST `{"panel_count":1}` and reboot to
+return to a single panel. GET the same endpoint to check the saved values.
+`active_start_universe` and `universe_count` report the running range.
+While `reboot_required` is true, the previous range remains active.
 
 For ordinary sACN, finish each frame with the highest universe in the range.
 Its arrival displays the buffered
@@ -50,13 +71,19 @@ The original project was inspired by
 
 ## Animated hardware test
 
-Run from this directory with Python 3 and Pillow installed. Generate a local
+The command-line animation examples target a single panel. Run from this directory with Python 3 and Pillow installed. Generate a local
 preview or stream directly to the receiver's current IP address.
 
 ```sh
 python3 tests/animate.py --preview sunset.gif
 python3 tests/animate.py --target 192.168.1.142 --loops 3
 ```
+
+For two portrait panels on universes 1–25, turn off the built-in pattern and
+run `python3 tests/animate.py --identify both --target 192.168.1.142`.
+Expect a red 1 on the left and a green 2 on the right, both with white
+arrows pointing up and blue bars below. Use `--identify left` or
+`--identify right` to leave the other half black.
 
 Each 12-second loop starts with red, green and blue horizontal bands and a
 white line moving left to right. A sailboat then crosses a sunset. Check for
@@ -132,14 +159,21 @@ The queue and controls reset when the window closes.
   and enable **Repeat** to loop the queue.
 - Space toggles pause. Ctrl+Left and Ctrl+Right change tracks.
   Click or drag the timeline to seek. Volume and mute affect local audio.
-- Match **Receiver** and **Start universe** to the board. Turn off **Send
-  to panel** for local playback or to edit the destination while playing.
+- On startup the player reads the receiver’s active size and starting universe.
+  Use **Detect** after changing the receiver address or rebooting the board.
+  If detection fails, select the panel and first universe manually. Turn off
+  **Send to panel** for local playback or to edit the destination while playing.
   **Panel level** scales transmitted RGB values only. The preview shows
   the panel as viewed from the front before brightness adjustment.
 - Choose **Landscape** (64×32), **Portrait CW** or **Portrait CCW** (32×64)
   under **Panel**. Choose the direction you turned the physical panel as
   viewed from the front. The player rotates the transmitted pixels to match
-  the existing 64×32 wiring and 13 universes.
+  the existing 64×32 wiring and 13 universes. For a pair of panels choose
+  **64 × 64 dual** to send one square frame on 25 universes. The receiver
+  handles chain order and tile rotations. The idle preview labels the detected
+  panels in connection order. For two portrait panels with the left connected
+  first, look for **64 × 64 · Left → Right**. Click **Detect** after a wiring
+  change. The guides disappear during playback and are never transmitted.
 - Click **Crop** to show the original video next to the output. Drag a
   rectangle to select the area to keep. Drag inside it to move it, or
   adjust the percentage trimmed from each edge. Close the editor with
@@ -147,7 +181,7 @@ The queue and controls reset when the window closes.
   to remove the crop.
 - Cropping happens before **Aspect** and zoom. Changes apply immediately
   during playback or pause and carry across the queue. Each session starts
-  in landscape with **H fit** and no cropping.
+  with **H fit** and no cropping.
 
 | Aspect | Framing |
 | --- | --- |
@@ -181,8 +215,11 @@ With FFmpeg, ffprobe and Pillow installed, play a one-minute excerpt with:
 python3 -B tests/play_video.py "/path/to/movie.mp4" --target 192.168.1.142 --start 25 --seconds 60
 ```
 
-The player decodes the selected interval into memory before streaming. It
-center-crops to 2:1, uses the video's average frame rate up to 40 fps,
+The command-line player detects the active layout and start universe over HTTP.
+Use `--panels 2 --universe 1` for manual 64×64 playback. Without detection
+or overrides it uses one panel and universe 1. The player decodes the selected
+interval into memory before streaming. It center-crops to the panel aspect
+ratio, uses the video's average frame rate up to 40 fps,
 and unicasts RGB video and sync packets directly to the board at 35% brightness
 with an 8 ms sync delay. Audio stays
 off. The panel clears at the end or on Ctrl+C.
@@ -190,6 +227,28 @@ off. The panel clears at the end or on Ctrl+C.
 ## Panel settings and loss of signal
 
 Open `/config` and use **DMX Node** for panel calibration and failsafe.
+
+For a full-screen comparison, select **50% grey (midtones)** in **Test
+pattern**. Look for a brightness step or a tint at the seam. Check **75%
+grey (highlights)** for brightness and colour balance and **25% grey
+(shadows)** for low-level differences. These are fixed RGB input values
+of 128, 191 and 64 respectively, before gamma, gain and brightness.
+
+For two panels, select **Panel matching (grey + RGB)**. Equal grey steps
+and primary colours run across the seam. Turn on **Adjust separately** to
+edit each physical panel. Panel 1 is connected to the controller and panel
+2 is downstream. Settings follow those connectors through wiring changes.
+Match the brightest grey with brightness and RGB gains, then use gamma to
+match the middle greys. Higher gamma darkens midtones. **Copy panel 1**
+resets the second profile to the first. **Save** with separate adjustment
+off makes both panels share the first profile. **Return to sACN** ends the test.
+
+For example, POST `{"panel_independent":1,"panel2_gamma_tenths":21}`
+to `/json/action/panel` to preview a second gamma of 2.1. The second
+panel uses the same keys as the first with `panel2_` in place of `panel_`.
+Use `{"panel_independent":0}` to link the profiles again. POST to
+`/json/config/dmxnode` to save instead. The test pattern name is `match`.
+
 Drag a slider or enter a number to preview changes immediately. Preview uses
 RAM and persists across page reloads. **Revert** restores the saved calibration
 without changing the other form fields. **Save** stores the DMX Node settings
@@ -215,7 +274,7 @@ POST `{}` to revert. GET `/json/config/dmxnode` reports the active values and
 `panel_preview` indicates whether they differ from saved calibration.
 
 The node name is optional. **Status display (OLED)** controls
-the separate text display. The panel geometry stays fixed at 64×32.
+the separate text display.
 
 | Failsafe | Result on loss of the single sACN source |
 | --- | --- |
@@ -240,17 +299,19 @@ or the current failsafe output. Patterns stay active until switched off or
 rebooted. Saving calibration never saves the pattern.
 
 POST `{"panel_pattern":"bars"}` to `/json/action/pattern`. Valid names are
-`off`, `bars`, `grey`, `ramps`, `grid`, `checker`, `red`, `green`, `blue` and
-`sweep`. GET `/json/config/dmxnode` reports `panel_pattern` separately from
+`off`, `bars`, `grey`, `ramps`, `grid`, `checker`, `red`, `green`, `blue`,
+`sweep`, `match`, `grey25`, `grey50` and `grey75`. GET `/json/config/dmxnode` reports `panel_pattern` separately from
 the underlying sACN state.
 
 Use **Refresh** under **Panel output** to see the state and highest channel
 value sent to the panel driver. These are also returned by
-`GET /json/config/dmxnode` as `panel_state` and `panel_peak`. This reports
-firmware output, not measured light. The normal animation and video senders
+`GET /json/config/dmxnode` as `panel_state` and `panel_peak`. Stacked mode
+also reports `panel_bottom_peak`. Sample `panel_refresh_count` and
+`panel_frame_count` twice to measure scan and publication rates. These
+counters describe driver output, independent of physical panel connections. The normal animation and video senders
 send black before terminating, so Hold will keep black in that case.
 
-For a live test, stop other senders, select Hold and use universes 1–13.
+For a live test, stop other senders, select Hold and set the start universe to 1.
 Run `python3 -B tests/failsafe.py --target 192.168.1.142`. It temporarily sets
 brightness to 5%, tests calibration, both failsafe modes and recovery, then clears
 the panel and restores Hold and the previous calibration.

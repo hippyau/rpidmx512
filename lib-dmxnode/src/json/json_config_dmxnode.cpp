@@ -42,16 +42,29 @@ uint32_t GetDmxNode(char* buffer, uint32_t length) {
 
     return json::helpers::Serialize(buffer, length, [&](JsonDoc& doc) {
 #ifdef OUTPUT_DMX_RGBPANEL
-        const auto* panel = dmx_node->GetOutput();
+        auto* panel = dmx_node->GetOutput();
         const auto& calibration = panel->GetCalibration();
         doc[DmxNodeParamsConst::kPanelBrightness.name] = static_cast<uint32_t>(calibration.brightness);
         doc[DmxNodeParamsConst::kPanelGamma.name] = static_cast<uint32_t>(calibration.gamma_tenths);
         doc[DmxNodeParamsConst::kPanelRedGain.name] = static_cast<uint32_t>(calibration.gain[0]);
         doc[DmxNodeParamsConst::kPanelGreenGain.name] = static_cast<uint32_t>(calibration.gain[1]);
         doc[DmxNodeParamsConst::kPanelBlueGain.name] = static_cast<uint32_t>(calibration.gain[2]);
+        if (panel->GetChain() == 2) {
+            const auto& second = panel->GetCalibration(1);
+            doc["panel_wiring"] = static_cast<uint32_t>(panel->GetWiring());
+            doc[DmxNodeParamsConst::kIndependent.name] = static_cast<uint32_t>(panel->IsIndependent());
+            doc[DmxNodeParamsConst::kPanel2Brightness.name] = static_cast<uint32_t>(second.brightness);
+            doc[DmxNodeParamsConst::kPanel2Gamma.name] = static_cast<uint32_t>(second.gamma_tenths);
+            doc[DmxNodeParamsConst::kPanel2RedGain.name] = static_cast<uint32_t>(second.gain[0]);
+            doc[DmxNodeParamsConst::kPanel2GreenGain.name] = static_cast<uint32_t>(second.gain[1]);
+            doc[DmxNodeParamsConst::kPanel2BlueGain.name] = static_cast<uint32_t>(second.gain[2]);
+        }
         doc["panel_preview"] = panel->IsPreview();
         doc["panel_pattern"] = panel->GetPattern();
         doc["panel_state"] = panel->GetState();
+        doc["panel_refresh_count"] = panel->GetUpdatesCounter();
+        doc["panel_frame_count"] = panel->GetShowCounter();
+        if (panel->GetChain() == 2) doc["panel_bottom_peak"] = static_cast<uint32_t>(panel->GetPeak(true));
         doc["panel_peak"] = static_cast<uint32_t>(panel->GetPeak());
         doc["failsafe_timeout_ms"] = static_cast<uint32_t>(e131::kNetworkDataLossTimeoutSeconds * 1000);
 #endif

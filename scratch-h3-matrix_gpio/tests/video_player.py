@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
 """Desktop test player for a HUB75 receiver. Queue and controls are session-only."""
+import json
 import sys
 from ipaddress import IPv4Address
 from pathlib import Path
 
-from PyQt5.QtCore import Qt, QSize, QTimer, QRect, QStandardPaths, pyqtSignal
+from PyQt5.QtCore import Qt, QSize, QTimer, QRect, QStandardPaths, QUrl, pyqtSignal
+from PyQt5.QtNetwork import QNetworkAccessManager, QNetworkRequest
 from PyQt5.QtGui import QColor, QFont, QIcon, QImage, QPainter, QPixmap, QKeySequence, QPen, QRegion, QTransform
 from PyQt5.QtWidgets import (
     QApplication, QAbstractItemView, QCheckBox, QComboBox, QFileDialog, QFrame, QHBoxLayout,
@@ -12,7 +14,8 @@ from PyQt5.QtWidgets import (
     QSpinBox, QSplitter, QStyle, QStyledItemDelegate, QVBoxLayout, QWidget,
 )
 
-from player_engine import MODES, NO_CROP, Playback, SIZE
+from animate import SIZE, STACK, receiver_layout, universe_count
+from player_engine import MODES, NO_CROP, Playback
 
 GREEN = "#64e1bb"
 WHITE = "#ecf1f6"
@@ -167,23 +170,33 @@ class CropView(QWidget):
         self.changed.emit(NO_CROP)
 
 
+def panel_order(wiring):
+    """Physical chain order only. The receiver rotates and packs the tiles."""
+    if type(wiring) is not int or not 0 <= wiring <= 15:
+        return ()
+    positions = ("Left", "Right") if wiring & 8 else ("Top", "Bottom")
+    return positions[::-1] if wiring & 1 else positions
+
+
 class Preview(QWidget):
     def __init__(self):
         super().__init__()
         self.setMinimumSize(150, 192)
         self.rotation = 0
+        self.panel_size = SIZE
+        self.order = ()
         self.frame = None
         self.prompt = "Drop videos here or add files"
 
     def paintEvent(self, event):
         painter = QPainter(self)
         painter.fillRect(self.rect(), QColor("#070a0e"))
-        w, h = SIZE[::-1] if self.rotation else SIZE
+        w, h = self.panel_size[::-1] if self.rotation else self.panel_size
         scale = min(self.width() / w, self.height() / h)
         width, height = round(w * scale), round(h * scale)
         r = QRect((self.width()-width)//2, (self.height()-height)//2, width, height)
-        if self.frame:
-            image = QImage(self.frame, *SIZE, SIZE[0] * 3, QImage.Format_RGB888)
+        if self.frame and len(self.frame) == w * h * 3:
+            image = QImage(self.frame, *self.panel_size, self.panel_size[0] * 3, QImage.Format_RGB888)
             if self.rotation:
                 image = image.transformed(QTransform().rotate(self.rotation))
             painter.drawImage(r, image)
@@ -192,6 +205,25 @@ class Preview(QWidget):
             for y in range(h):
                 for x in range(w):
                     painter.drawPoint(round(r.x()+(x+.5)*scale), round(r.y()+(y+.5)*scale))
+            if self.panel_size == STACK and self.order and width >= 190:
+                # Draw guides only on the empty preview, never over video.
+                for number, position in enumerate(self.order, 1):
+                    tile = QRect(r)
+                    if position in ("Left", "Right"):
+                        tile.setWidth(width // 2)
+                        if position == "Right":
+                            tile.moveRight(r.right())
+                    else:
+                        tile.setHeight(height // 2)
+                        if position == "Bottom":
+                            tile.moveBottom(r.bottom())
+                    painter.setPen(QColor("#34564f"))
+                    painter.drawRoundedRect(tile.adjusted(2, 2, -3, -3), 6, 6)
+                    painter.setPen(QColor(GREEN))
+                    painter.drawText(tile.adjusted(12, 10, -6, -6), Qt.AlignLeft | Qt.AlignTop,
+                                     f"{number}  {position}")
+                prompt = painter.fontMetrics().boundingRect(self.rect(), Qt.AlignCenter | Qt.TextWordWrap, self.prompt)
+                painter.fillRect(prompt.adjusted(-10, -6, 10, 6), QColor("#070a0e"))
             painter.setPen(QColor(DIM))
             painter.drawText(self.rect(), Qt.AlignCenter | Qt.TextWordWrap, self.prompt)
 
@@ -245,6 +277,11 @@ class Player(QWidget):
         self.host.setFixedWidth(144)
         self.host.setToolTip("Panel IPv4 address")
         header.addWidget(self.host)
+        self.network = QNetworkAccessManager(self)
+        self.lookup = None
+        self.host.textChanged.connect(self.clear_order)
+        self.detect = button(None, "Read the receiver's size, panel order and first universe", self.detect_panel, "Detect")
+        header.addWidget(self.detect)
         header.addWidget(label("Start universe", "dim"))
         self.first = QSpinBox()
         self.first.setRange(1, 63987)
@@ -351,7 +388,8 @@ class Player(QWidget):
         self.orientation = QComboBox()
         for text, degrees in (("Landscape", 0), ("Portrait CW", 90), ("Portrait CCW", -90)):
             self.orientation.addItem(text, degrees)
-        self.orientation.setToolTip("Direction the physical panel is turned from landscape")
+        self.orientation.addItem("64 × 64 dual", 0)
+        self.orientation.setToolTip("Match the physical orientation or select two 64 × 32 panels in a square")
         self.orientation.currentIndexChanged.connect(self.framing)
         levels.addWidget(self.orientation)
         self.crop_button = button(None, "Show or hide the source crop editor", self.edit_crop, "Crop")
@@ -410,6 +448,7 @@ class Player(QWidget):
         self.tick = QTimer(self)
         self.tick.timeout.connect(self.refresh)
         self.engine.frame_ready.connect(self.update_preview)
+        self.play.setFocus()
         self.buttons()
 
     def choose(self):
@@ -474,6 +513,62 @@ class Player(QWidget):
         self.queue.clear()
         self.buttons()
 
+    def clear_order(self):
+        self.preview.order = ()
+        self.preview.update()
+        self.refresh()
+
+    def detect_panel(self):
+        try:
+            host = IPv4Address(self.host.text().strip())
+            if host.is_multicast or host.is_unspecified or int(host) == 0xffffffff:
+                raise ValueError()
+        except ValueError:
+            self.status.setText("Enter a unicast IPv4 address.")
+            return
+        request = QNetworkRequest(QUrl(f"http://{host}/json/config/e131"))
+        request.setTransferTimeout(1500)
+        self.lookup = self.network.get(request)
+        self.lookup.finished.connect(self.layout_ready)
+        self.detect.setText("Reading…")
+        self.lock_destination()
+
+    def layout_ready(self):
+        reply, self.lookup = self.lookup, None
+        reply.deleteLater()
+        self.detect.setText("Detect")
+        try:
+            if reply.error():
+                raise ValueError()
+            config = json.loads(bytes(reply.readAll()))
+            size, start = receiver_layout(config)
+            self.apply_layout(size, start, config)
+            end = start + universe_count(size) - 1
+            note = " · Receiver reboot pending" if config.get("reboot_required") else ""
+            self.status.setText(f"Detected {size[0]} × {size[1]}  ·  Universes {start}–{end}{note}")
+        except ValueError:
+            self.clear_order()
+            self.status.setText("Could not detect receiver. Using the selected panel and universe.")
+        self.lock_destination()
+        if self.current:
+            self.configure()
+
+    def apply_layout(self, size, start, config):
+        self.preview.order = (panel_order(config.get("panel_wiring"))
+                              if size == STACK and not config.get("reboot_required") else ())
+        self.first.setMaximum(64000 - universe_count(size))
+        self.first.setValue(start)
+        if size != self.preview.panel_size:
+            self.orientation.setCurrentIndex(3 if size == STACK else 0)
+        self.preview.update()
+        self.refresh()
+
+    def lock_destination(self):
+        editable = self.lookup is None and not (self.current and self.send.isChecked())
+        for field in (self.host, self.first, self.detect):
+            field.setEnabled(editable)
+        self.orientation.setEnabled(self.lookup is None)
+
     def configure(self):
         out = self.engine.output
         if self.send.isChecked():
@@ -485,12 +580,11 @@ class Player(QWidget):
                 self.send.setChecked(False)
                 self.status.setText("Enter a unicast IPv4 address or leave Send to panel off.")
                 return False
-            out.target = (str(host), self.first.value())
+            out.target = (str(host), self.first.value()) if self.lookup is None else None
         else:
             out.target = None
         out.wake.set()
-        for field in (self.host, self.first):
-            field.setEnabled(not (self.current and self.send.isChecked()))
+        self.lock_destination()
         return True
 
     def audio(self):
@@ -518,7 +612,12 @@ class Player(QWidget):
             field.setMaximum(95 - crop[(i + 2) % 4])
         self.crop_button.setText("Crop •" if crop != NO_CROP else "Crop")
         self.preview.rotation = self.orientation.currentData()
-        self.engine.set_framing(mode, self.scale.value(), crop, self.preview.rotation)
+        size = STACK if self.orientation.currentIndex() == 3 else SIZE
+        if self.first.value() > 64000 - universe_count(size) and self.send.isChecked():
+            self.send.setChecked(False)
+        self.first.setMaximum(64000 - universe_count(size))
+        self.preview.panel_size = size
+        self.engine.set_framing(mode, self.scale.value(), crop, self.preview.rotation, size)
         self.preview.update()
         self.refresh()
 
@@ -534,8 +633,7 @@ class Player(QWidget):
         self.current = item
         item.setData(Qt.UserRole, True)
         self.queue.setCurrentItem(item)
-        self.host.setEnabled(not self.send.isChecked())
-        self.first.setEnabled(not self.send.isChecked())
+        self.lock_destination()
         self.tick.start(100)
         self.title.setToolTip(item.text())
         self.status.clear()
@@ -573,8 +671,7 @@ class Player(QWidget):
         if self.current:
             self.current.setData(Qt.UserRole, False)
         self.current = None
-        self.host.setEnabled(True)
-        self.first.setEnabled(True)
+        self.lock_destination()
         self.play.setIcon(icon("play", "#101b20"))
         self.title.setToolTip("")
         self.refresh()
@@ -610,19 +707,25 @@ class Player(QWidget):
             self.seek.setValue(round(self.seek.maximum()*pos/self.duration) if self.duration else 0)
         self.elapsed.setText(clock(pos))
         self.total.setText(clock(self.duration))
-        dimensions = "32 × 64" if self.preview.rotation else "64 × 32"
+        size = self.preview.panel_size
+        dimensions = "32 × 64" if self.preview.rotation else f"{size[0]} × {size[1]}"
+        if size == STACK and self.preview.order:
+            dimensions += "  ·  " + " → ".join(self.preview.order)
         if self.current:
             name = Path(self.current.text()).name
             self.title.setText(self.title.fontMetrics().elidedText(name, Qt.ElideMiddle, self.title.width()))
             self.details.setText(f"{dimensions}    {self.engine.fps:g} fps")
             state = "Paused" if self.engine.paused else "Playing"
-            dest = f"sACN   ·   Universes {self.first.value()}–{self.first.value()+12}" if out.target else "Local preview"
+            dest = f"sACN   ·   Universes {self.first.value()}–{self.first.value()+universe_count(size)-1}" if out.target else "Local preview"
             self.status.setText(out.error or f"{state}    /    {dest}")
         else:
             self.details.setText(dimensions)
 
     def closeEvent(self, event):
         self.tick.stop()
+        if self.lookup is not None:
+            self.lookup.finished.disconnect(self.layout_ready)
+            self.lookup.abort()
         self.engine.close()
         super().closeEvent(event)
 
@@ -669,4 +772,5 @@ if __name__ == "__main__":
     window = Player()
     window.add(sys.argv[1:])
     window.show()
+    window.detect_panel()
     sys.exit(app.exec_())

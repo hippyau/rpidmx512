@@ -28,17 +28,17 @@
 #include "rgbpaneldmx.h"
 
 void RgbPanelDmx::Update(uint32_t port, const uint8_t* data, uint32_t length, bool publish) {
-    if (port >= kUniverses || data == nullptr || length < 3) {
+    if (port >= universes_ || data == nullptr || length < 3) {
         return;
     }
 
     constexpr uint32_t kPortBytes = kPixelsPerUniverse * 3;
     const auto offset = port * kPortBytes;
-    const auto count = std::min({length, kPortBytes, kBytes - offset});
+    const auto count = std::min({length, kPortBytes, bytes_ - offset});
     memcpy(pixels_ + offset, data, count - count % 3);
 
     pending_ = true;
-    if (publish && port == kUniverses - 1) {
+    if (publish && port == universes_ - 1) {
         Sync();
     }
 }
@@ -46,7 +46,7 @@ void RgbPanelDmx::Update(uint32_t port, const uint8_t* data, uint32_t length, bo
 void RgbPanelDmx::Sync() {
     if (!pending_) return; // Late sync packets must not cancel failsafe.
     pending_ = false;
-    memcpy(last_, pixels_, kBytes);
+    memcpy(last_, pixels_, bytes_);
     state_ = State::Live;
     if (pattern_ == Pattern::Off) Render();
 }
@@ -54,7 +54,7 @@ void RgbPanelDmx::Sync() {
 void RgbPanelDmx::OnDataLoss(dmxnode::FailSafe mode) {
     // Discard any incomplete frame.
     pending_ = false;
-    memcpy(pixels_, last_, kBytes);
+    memcpy(pixels_, last_, bytes_);
     if (mode == dmxnode::FailSafe::kHold) {
         state_ = State::Hold;
         return;
@@ -78,24 +78,38 @@ constexpr auto kGamma = [] {
 uint8_t DecodeGain(uint8_t stored) {
     return stored >= 1 && stored <= 101 ? stored - 1 : 100;
 }
-} // namespace
 
-void RgbPanelDmx::SetCalibration(const common::store::RgbPanel& settings, bool preview) {
-    Calibration next;
+template <typename Settings>
+RgbPanelDmx::Calibration DecodeCalibration(const Settings& settings) {
+    RgbPanelDmx::Calibration next;
     if (settings.brightness >= 1 && settings.brightness <= 100) next.brightness = settings.brightness;
     if (settings.gamma_tenths >= 10 && settings.gamma_tenths <= 30) next.gamma_tenths = settings.gamma_tenths;
     next.gain[0] = DecodeGain(settings.red_gain);
     next.gain[1] = DecodeGain(settings.green_gain);
     next.gain[2] = DecodeGain(settings.blue_gain);
+    return next;
+}
+} // namespace
+
+void RgbPanelDmx::SetCalibration(const common::store::RgbPanel& settings, bool preview,
+                                 const common::store::PanelMatch& match) {
+    Profiles next;
+    next.independent = GetChain() == 2 && match.independent == 1;
+    next.panels[0] = DecodeCalibration(settings);
+    next.panels[1] = next.independent ? DecodeCalibration(match) : next.panels[0];
     if (!preview) saved_ = next;
     if (next == calibration_) return;
 
     calibration_ = next;
-    linear_full_ = next == Calibration{};
-    const auto& curve = kGamma[next.gamma_tenths - 10];
-    for (unsigned c = 0; c < 3; ++c) {
-        for (unsigned x = 0; x < 256; ++x) {
-            lut_[c][x] = static_cast<uint8_t>(curve[x] * next.gain[c] * next.brightness / 10000);
+    linear_full_ = true;
+    for (unsigned index = 0; index < GetChain(); ++index) {
+        const auto& profile = next.panels[index];
+        linear_full_ &= profile == Calibration{};
+        const auto& curve = kGamma[profile.gamma_tenths - 10];
+        for (unsigned c = 0; c < 3; ++c) {
+            for (unsigned x = 0; x < 256; ++x) {
+                lut_[index][c][x] = static_cast<uint8_t>(curve[x] * profile.gain[c] * profile.brightness / 10000);
+            }
         }
     }
     if (state_ != State::Waiting || pattern_ != Pattern::Off) Render();
@@ -127,18 +141,30 @@ void RgbPanelDmx::RunPattern(uint32_t now) {
 // Draw directly into the display buffer. Keep incoming and held RGB untouched.
 void RgbPanelDmx::DrawPattern() {
     auto* dest = output_;
-    for (unsigned y = 0; y < kRows; ++y) {
+    for (unsigned y = 0; y < height_; ++y) {
         for (unsigned x = 0; x < kColumns; ++x) {
             unsigned mask = 7; // RGB bits, from most to least significant
             uint8_t level = 255;
             switch (pattern_) {
+                // Neutral input before the per-panel correction tables.
+                case Pattern::Grey25: level = 64; break;
+                case Pattern::Grey50: level = 128; break;
+                case Pattern::Grey75: level = 191; break;
+                case Pattern::Match: {
+                    // Equal input on both sides of the seam, including midtones.
+                    constexpr uint8_t levels[] = {48, 96, 144, 192, 255, 192, 192, 192};
+                    const unsigned band = ((wiring_ & 8U) ? y : x) / 8;
+                    level = levels[band];
+                    if (band >= 5) mask = 4U >> (band - 5);
+                    break;
+                }
                 case Pattern::Bars: mask = 7 - x / 8; break;
                 case Pattern::Ramps:
-                    mask = y < 24 ? 4U >> (y / 8) : 7;
+                    mask = y < 3 * height_ / 4 ? 4U >> (4 * y / height_) : 7;
                     [[fallthrough]];
                 case Pattern::Grey: level = static_cast<uint8_t>(x * 255 / (kColumns - 1)); break;
                 case Pattern::Grid:
-                    if (x == 0 || x == kColumns - 1 || y == 0 || y == kRows - 1) mask = 6;
+                    if (x == 0 || x == kColumns - 1 || y == 0 || y == height_ - 1) mask = 6;
                     else mask = (x % 8 == 0 || y % 8 == 0) ? 3 : 0;
                     break;
                 case Pattern::Checker: mask = ((x ^ y) & 1) ? 0 : 7; break;
@@ -155,25 +181,73 @@ void RgbPanelDmx::DrawPattern() {
     }
 }
 
+void RgbPanelDmx::SetWiring(uint8_t wiring) {
+    if (GetChain() != 2 || wiring > 15 || wiring == wiring_) return;
+    wiring_ = wiring;
+    if (state_ != State::Waiting || pattern_ != Pattern::Off) Render();
+}
+
+// The first 64 clocks travel to the far panel. The last 64 stay at the input.
+// Convert the logical 64x64 image to 128x32 without changing the A-D scan.
+void RgbPanelDmx::PackChain() {
+    constexpr unsigned stride = kColumns * 3;
+    for (unsigned tile = 0; tile < 2; ++tile) {
+        const bool rotate = (wiring_ & (2U << tile)) != 0;
+        const unsigned slot = tile == (wiring_ & 1U) ? 1 : 0;
+        for (unsigned y = 0; y < kRows; ++y) {
+            if (wiring_ & 8U) {
+                // Portrait tiles, viewed from the front. A clockwise turn
+                // maps the physical top row to the tile's rightmost column.
+                const unsigned column = tile * kRows + (rotate ? y : kRows - 1 - y);
+                auto* dest = scan_ + (2 * y + slot) * stride;
+                for (unsigned x = 0; x < kColumns; ++x) {
+                    const unsigned row = rotate ? kColumns - 1 - x : x;
+                    memcpy(dest + 3 * x, output_ + row * stride + 3 * column, 3);
+                }
+                continue;
+            }
+            const auto* src = output_ + (tile * kRows + y) * stride;
+            auto* dest = scan_ + (2 * (rotate ? kRows - 1 - y : y) + slot) * stride;
+            if (!rotate) {
+                memcpy(dest, src, stride);
+            } else {
+                for (unsigned x = 0; x < kColumns; ++x) {
+                    memcpy(dest + 3 * (kColumns - 1 - x), src + 3 * x, 3);
+                }
+            }
+        }
+    }
+}
+
 void RgbPanelDmx::Render() {
     const uint8_t* source = last_;
     if (pattern_ != Pattern::Off) {
         DrawPattern();
         source = output_;
     } else if (state_ == State::Blackout || state_ == State::Waiting) {
-        memset(output_, 0, kBytes);
+        memset(output_, 0, bytes_);
         source = output_;
     }
     if (linear_full_) {
-        if (source != output_) memcpy(output_, source, kBytes);
+        if (source != output_) memcpy(output_, source, bytes_);
     } else {
-        for (uint32_t i = 0; i < kBytes; i += 3) {
-            for (unsigned c = 0; c < 3; ++c) {
-                output_[i + c] = lut_[c][source[i + c]];
+        // The logical image alternates tiles every half-row in portrait
+        // or every half-frame when stacked. Profiles follow cable order.
+        const unsigned span = !IsIndependent() ? bytes_ : (wiring_ & 8U) ? kRows * 3 : bytes_ / 2;
+        unsigned index = IsIndependent() ? wiring_ & 1U : 0;
+        for (unsigned start = 0; start < bytes_; start += span, index ^= 1U) {
+            const auto& table = lut_[index];
+            for (unsigned i = start; i < start + span; i += 3) {
+                for (unsigned c = 0; c < 3; ++c) output_[i + c] = table[c][source[i + c]];
             }
         }
     }
-    SetFrame(output_);
+    if (GetChain() == 2) {
+        PackChain();
+        SetFrame(scan_);
+    } else {
+        SetFrame(output_);
+    }
     Show();
 }
 
@@ -187,6 +261,7 @@ const char* RgbPanelDmx::GetState() const {
     return "unknown";
 }
 
-uint8_t RgbPanelDmx::GetPeak() const {
-    return *std::max_element(output_, output_ + kBytes);
+uint8_t RgbPanelDmx::GetPeak(bool bottom_only) const {
+    const auto offset = bottom_only && GetChain() == 2 ? bytes_ / 2 : 0U;
+    return *std::max_element(output_ + offset, output_ + bytes_);
 }

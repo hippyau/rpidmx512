@@ -304,6 +304,14 @@ void core1_task() {
 
     uint32_t gpio = H3_PIO_PORTA->DAT & ~((1U << HUB75B_R1) | (1U << HUB75B_G1) | (1U << HUB75B_B1) | (1U << HUB75B_R2) | (1U << HUB75B_G2) | (1U << HUB75B_B2));
 
+    // On the 128-column chain, set RGB while CLK is low, then raise
+    // CLK with RGB unchanged. Keep two writes per pixel and preserve
+    // the original timing for single panels.
+    constexpr uint32_t clock = 1U << HUB75B_CK;
+    gpio &= ~clock;
+    const uint32_t firstClock = s_nColumns == 128 ? 0 : clock;
+    const uint32_t secondClock = firstClock ^ clock;
+
     for (;;) {
         // Sweep all row pairs at each level. Rows 15 and 16 now light
         // within one short sweep instead of at opposite ends of a frame.
@@ -312,13 +320,12 @@ void core1_task() {
             for (uint32_t row = 0; row < (s_nRows / 2); row++) {
                 uint32_t index = row * kMultiplier + offset;
 
-                /* Shift in next data */
+                const uint32_t first = gpio | firstClock;
+                const uint32_t second = gpio | secondClock;
                 for (uint32_t i = 0; i < s_nColumns; i++) {
                     const uint32_t kValue = s_pFramebuffer2[index++];
-                    // Clock high with data
-                    H3_PIO_PORTA->DAT = gpio | (1U << HUB75B_CK) | kValue;
-                    // Clock low
-                    H3_PIO_PORTA->DAT = gpio | kValue;
+                    H3_PIO_PORTA->DAT = first | kValue;
+                    H3_PIO_PORTA->DAT = second | kValue;
                 }
 
                 /* Blank the display */

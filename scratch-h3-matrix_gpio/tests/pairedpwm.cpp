@@ -9,7 +9,12 @@
 #include "pairedpwm.h"
 
 namespace {
-constexpr unsigned kColumns = 64, kRows = 32, kPairs = kColumns * kRows / 2;
+#ifdef TEST_STACK
+constexpr unsigned kColumns = 128;
+#else
+constexpr unsigned kColumns = 64;
+#endif
+constexpr unsigned kRows = 32, kPairs = kColumns * kRows / 2;
 using Frame = std::array<uint8_t, kPairs * 6>;
 using Buffer = std::vector<uint32_t>;
 std::array<uint8_t, 256> pwm;
