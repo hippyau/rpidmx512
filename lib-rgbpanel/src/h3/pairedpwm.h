@@ -1,11 +1,30 @@
 #pragma once
 
 #include <algorithm>
+#include <array>
 #include <cstdint>
 
 #include "rgbpanel.h"
 
 namespace rgbpanel {
+// Spread short duty cycles over the refresh instead of front-loading them.
+// The stride must visit each threshold once before repeating.
+inline constexpr auto kScanLevels = [] {
+    std::array<uint8_t, kPwmWidth> order{};
+    for (uint32_t i = 0; i < kPwmWidth; ++i) {
+        order[i] = static_cast<uint8_t>((i * 37U) % kPwmWidth);
+    }
+    return order;
+}();
+static_assert([] {
+    std::array<bool, kPwmWidth> seen{};
+    for (auto level : kScanLevels) {
+        if (seen[level]) return false;
+        seen[level] = true;
+    }
+    return true;
+}());
+
 // One word clocks both halves of the panel. The scan loop consumes a row
 // pair at a time, with consecutive columns within each PWM level.
 template <unsigned R1, unsigned G1, unsigned B1, unsigned R2, unsigned G2, unsigned B2>

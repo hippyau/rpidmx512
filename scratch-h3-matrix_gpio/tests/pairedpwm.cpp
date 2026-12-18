@@ -38,6 +38,11 @@ void Paired(Buffer& output, const Frame& frame) {
 
 int main(int argc, char**) {
     for (unsigned i = 0; i < pwm.size(); ++i) pwm[i] = i * rgbpanel::kPwmWidth / 255;
+    for (auto threshold : pwm) {
+        unsigned lit = 0;
+        for (auto level : rgbpanel::kScanLevels) lit += level < threshold;
+        assert(lit == threshold);
+    }
     Buffer expected(kPairs * rgbpanel::kPwmWidth);
     Buffer actual(expected.size(), ~0U);
     Frame frame{};

@@ -305,11 +305,12 @@ void core1_task() {
     uint32_t gpio = H3_PIO_PORTA->DAT & ~((1U << HUB75B_R1) | (1U << HUB75B_G1) | (1U << HUB75B_B1) | (1U << HUB75B_R2) | (1U << HUB75B_G2) | (1U << HUB75B_B2));
 
     for (;;) {
-        for (uint32_t row = 0; row < (s_nRows / 2); row++) {
-            const uint32_t kBaseIndex = row * kMultiplier;
-
-            for (uint32_t pwm = 0; pwm < kPwmWidth; pwm++) {
-                uint32_t index = kBaseIndex + (pwm * s_nColumns);
+        // Sweep all row pairs at each level. Rows 15 and 16 now light
+        // within one short sweep instead of at opposite ends of a frame.
+        for (const auto level : kScanLevels) {
+            const uint32_t offset = level * s_nColumns;
+            for (uint32_t row = 0; row < (s_nRows / 2); row++) {
+                uint32_t index = row * kMultiplier + offset;
 
                 /* Shift in next data */
                 for (uint32_t i = 0; i < s_nColumns; i++) {

@@ -80,3 +80,9 @@ Use the live panel for timing because GIF delays have 10 ms resolution.
 The H3 driver packs upper and lower RGB pixels into the same GPIO word.
 `make -C tests` also compares every PWM word against a two-pass reference.
 Run `build_h3/tests/pairedpwm.elf --bench` for a host-only comparison.
+
+The refresh core scans all 16 row pairs for each of the 84 PWM levels, then
+swaps buffers after all levels have been shown. The threshold order spreads
+short pulses through the refresh. This reduces the interval between lighting
+rows 15 and 16 at a given level from 1,260 row slots to 15. It does not
+change the number of pulses for a given color value or the input frame rate.
