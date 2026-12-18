@@ -44,6 +44,16 @@ struct DmxNodeParamsConst {
     static constexpr auto kPanel2RedGain = json::MakeKey("panel2_red_gain");
     static constexpr auto kPanel2GreenGain = json::MakeKey("panel2_green_gain");
     static constexpr auto kPanel2BlueGain = json::MakeKey("panel2_blue_gain");
+    static constexpr auto kPanelBrightnessFine = json::MakeKey("panel_brightness_tenths");
+    static constexpr auto kPanelGammaFine = json::MakeKey("panel_gamma_hundredths");
+    static constexpr auto kPanelRedGainFine = json::MakeKey("panel_red_gain_tenths");
+    static constexpr auto kPanelGreenGainFine = json::MakeKey("panel_green_gain_tenths");
+    static constexpr auto kPanelBlueGainFine = json::MakeKey("panel_blue_gain_tenths");
+    static constexpr auto kPanel2BrightnessFine = json::MakeKey("panel2_brightness_tenths");
+    static constexpr auto kPanel2GammaFine = json::MakeKey("panel2_gamma_hundredths");
+    static constexpr auto kPanel2RedGainFine = json::MakeKey("panel2_red_gain_tenths");
+    static constexpr auto kPanel2GreenGainFine = json::MakeKey("panel2_green_gain_tenths");
+    static constexpr auto kPanel2BlueGainFine = json::MakeKey("panel2_blue_gain_tenths");
     static constexpr auto kFailsafe = json::MakeKey("failsafe");
     static constexpr auto kDisableMergeTimeout = json::MakeKey("disable_merge_timeout");
     static constexpr auto kDmxStartAddress = json::MakeKey("dmx_start_address");

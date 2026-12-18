@@ -116,7 +116,11 @@ window.dmxnode = {
                     ["panel_green_gain", "Green gain (%)", 0, 100],
                     ["panel_blue_gain", "Blue gain (%)", 0, 100]
                 ].map(([key, label, min, max]) => {
-                    const factor = key === "panel_gamma_tenths" ? 10 : 1;
+                    const gamma = key === "panel_gamma_tenths";
+                    const factor = gamma ? 100 : 10;
+                    key = gamma ? "panel_gamma_hundredths" : key + "_tenths";
+                    min *= 10;
+                    max *= 10;
                     if (second) key = key.replace("panel_", "panel2_");
                     const row = document.createElement("div");
                     row.className = "row";
@@ -125,12 +129,12 @@ window.dmxnode = {
                         <input id="${key}" type="range" min="${min}" max="${max}"
                             style="flex:1;min-width:50px;max-width:320px">
                         <input aria-label="${label} value" type="number" min="${min/factor}"
-                            max="${max/factor}" step="${1/factor}" required style="width:60px;margin-left:8px">`;
+                            max="${max/factor}" step="${1/factor}" required style="width:76px;margin-left:8px">`;
                     controls.appendChild(row);
                     const [slider, number] = row.querySelectorAll("input");
                     function set(value) {
                         slider.value = value;
-                        number.value = (value / factor).toFixed(factor === 10 ? 1 : 0);
+                        number.value = (value / factor).toFixed(gamma ? 2 : 1);
                         slider.setAttribute("aria-valuetext", number.value);
                     }
                     set(json[key]);

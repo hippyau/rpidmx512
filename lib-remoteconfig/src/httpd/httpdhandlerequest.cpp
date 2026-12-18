@@ -96,16 +96,21 @@ void HttpDeamonHandleRequest::HandleRequest(uint32_t bytes_received, char* recei
             if (request_method_ == http::RequestMethod::kGet) {
                 status_ = HandleGet();
             } else if (request_method_ == http::RequestMethod::kPost) {
-                // If POST has Content-Length but no data in this segment,
-                // we must wait for next TCP segment(s).
                 if (request_content_length_ > sizeof(dynamic_content_)) {
                     status_ = http::Status::kRequestEntityTooLarge;
-
-                    HTTPD_DEBUG_PUTS("Content too large.");
-                } else if ((request_content_length_ != 0U) && (request_data_length_ == 0U)) {
-                    HTTPD_DEBUG_PRINTF("There is a POST header only -> no data, request_content_length_=%u", static_cast<unsigned>(request_content_length_));
-                    HTTPD_DEBUG_EXIT();
-                    return;
+                } else if (request_data_length_ < request_content_length_) {
+                    // The receive buffer is borrowed for one TCP segment only.
+                    // Keep the route and any initial JSON bytes until the full POST arrives.
+                    const auto length = strlen(uri_) + 1;
+                    if (length > sizeof(pending_post_uri_)) {
+                        status_ = http::Status::kBadRequest;
+                    } else {
+                        memcpy(pending_post_uri_, uri_, length);
+                        uri_ = pending_post_uri_;
+                        if (request_data_length_ != 0) memcpy(dynamic_content_, file_data_, request_data_length_);
+                        HTTPD_DEBUG_EXIT();
+                        return;
+                    }
                 } else {
                     status_ = HandlePost();
                 }

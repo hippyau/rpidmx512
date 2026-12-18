@@ -61,34 +61,73 @@ namespace {
 common::store::RgbPanel panel_settings;
 common::store::PanelMatch panel_match;
 
-template <auto& Settings, auto Field, uint32_t Low, uint32_t High, uint8_t Offset = 0>
+common::store::PanelFractions fractions;
+
+template <auto& Settings, auto Field, auto& Digits, auto Digit, uint32_t Low, uint32_t High,
+          unsigned Offset, unsigned Factor>
 void SetPanelValue(std::string_view value) {
-    if (value.empty() || value.size() > 3 || value.find_first_not_of("0123456789") != std::string_view::npos) return;
-    uint8_t parsed;
-    if (ParseInRange<uint32_t>(value, Low, High, &parsed)) {
-        Settings.*Field = static_cast<uint8_t>(parsed + Offset);
+    if (value.empty() || value.size() > 4 || value.find_first_not_of("0123456789") != std::string_view::npos) return;
+    uint32_t parsed;
+    if (ParseInRange<uint32_t>(value, Low * Factor, High * Factor, &parsed)) {
+        Settings.*Field = static_cast<uint8_t>(parsed / Factor + Offset);
+        Digits.*Digit = static_cast<uint8_t>(parsed % Factor);
     }
 }
 
 void ParsePanel(std::string_view buffer) {
     using Settings = common::store::RgbPanel;
     using Match = common::store::PanelMatch;
+    using Digits = common::store::PanelDigits;
     static constexpr Key keys[] = {
-        MakeKey(SetPanelValue<panel_settings, &Settings::brightness, 1, 100>, DmxNodeParamsConst::kPanelBrightness),
-        MakeKey(SetPanelValue<panel_settings, &Settings::gamma_tenths, 10, 30>, DmxNodeParamsConst::kPanelGamma),
-        MakeKey(SetPanelValue<panel_settings, &Settings::red_gain, 0, 100, 1>, DmxNodeParamsConst::kPanelRedGain),
-        MakeKey(SetPanelValue<panel_settings, &Settings::green_gain, 0, 100, 1>, DmxNodeParamsConst::kPanelGreenGain),
-        MakeKey(SetPanelValue<panel_settings, &Settings::blue_gain, 0, 100, 1>, DmxNodeParamsConst::kPanelBlueGain),
-        MakeKey(SetPanelValue<panel_match, &Match::independent, 0, 1>, DmxNodeParamsConst::kIndependent),
-        MakeKey(SetPanelValue<panel_match, &Match::brightness, 1, 100>, DmxNodeParamsConst::kPanel2Brightness),
-        MakeKey(SetPanelValue<panel_match, &Match::gamma_tenths, 10, 30>, DmxNodeParamsConst::kPanel2Gamma),
-        MakeKey(SetPanelValue<panel_match, &Match::red_gain, 0, 100, 1>, DmxNodeParamsConst::kPanel2RedGain),
-        MakeKey(SetPanelValue<panel_match, &Match::green_gain, 0, 100, 1>, DmxNodeParamsConst::kPanel2GreenGain),
-        MakeKey(SetPanelValue<panel_match, &Match::blue_gain, 0, 100, 1>, DmxNodeParamsConst::kPanel2BlueGain),
+        MakeKey([](std::string_view value) {
+            if (value == "0" || value == "1") panel_match.independent = value == "1";
+        }, DmxNodeParamsConst::kIndependent),
+        MakeKey(SetPanelValue<panel_settings, &Settings::brightness, fractions.first, &Digits::brightness, 1, 100, 0, 1>,
+                DmxNodeParamsConst::kPanelBrightness),
+        MakeKey(SetPanelValue<panel_settings, &Settings::brightness, fractions.first, &Digits::brightness, 1, 100, 0, 10>,
+                DmxNodeParamsConst::kPanelBrightnessFine),
+        MakeKey(SetPanelValue<panel_settings, &Settings::gamma_tenths, fractions.first, &Digits::gamma_tenths, 10, 30, 0, 1>,
+                DmxNodeParamsConst::kPanelGamma),
+        MakeKey(SetPanelValue<panel_settings, &Settings::gamma_tenths, fractions.first, &Digits::gamma_tenths, 10, 30, 0, 10>,
+                DmxNodeParamsConst::kPanelGammaFine),
+        MakeKey(SetPanelValue<panel_settings, &Settings::red_gain, fractions.first, &Digits::red_gain, 0, 100, 1, 1>,
+                DmxNodeParamsConst::kPanelRedGain),
+        MakeKey(SetPanelValue<panel_settings, &Settings::red_gain, fractions.first, &Digits::red_gain, 0, 100, 1, 10>,
+                DmxNodeParamsConst::kPanelRedGainFine),
+        MakeKey(SetPanelValue<panel_settings, &Settings::green_gain, fractions.first, &Digits::green_gain, 0, 100, 1, 1>,
+                DmxNodeParamsConst::kPanelGreenGain),
+        MakeKey(SetPanelValue<panel_settings, &Settings::green_gain, fractions.first, &Digits::green_gain, 0, 100, 1, 10>,
+                DmxNodeParamsConst::kPanelGreenGainFine),
+        MakeKey(SetPanelValue<panel_settings, &Settings::blue_gain, fractions.first, &Digits::blue_gain, 0, 100, 1, 1>,
+                DmxNodeParamsConst::kPanelBlueGain),
+        MakeKey(SetPanelValue<panel_settings, &Settings::blue_gain, fractions.first, &Digits::blue_gain, 0, 100, 1, 10>,
+                DmxNodeParamsConst::kPanelBlueGainFine),
+        MakeKey(SetPanelValue<panel_match, &Match::brightness, fractions.second, &Digits::brightness, 1, 100, 0, 1>,
+                DmxNodeParamsConst::kPanel2Brightness),
+        MakeKey(SetPanelValue<panel_match, &Match::brightness, fractions.second, &Digits::brightness, 1, 100, 0, 10>,
+                DmxNodeParamsConst::kPanel2BrightnessFine),
+        MakeKey(SetPanelValue<panel_match, &Match::gamma_tenths, fractions.second, &Digits::gamma_tenths, 10, 30, 0, 1>,
+                DmxNodeParamsConst::kPanel2Gamma),
+        MakeKey(SetPanelValue<panel_match, &Match::gamma_tenths, fractions.second, &Digits::gamma_tenths, 10, 30, 0, 10>,
+                DmxNodeParamsConst::kPanel2GammaFine),
+        MakeKey(SetPanelValue<panel_match, &Match::red_gain, fractions.second, &Digits::red_gain, 0, 100, 1, 1>,
+                DmxNodeParamsConst::kPanel2RedGain),
+        MakeKey(SetPanelValue<panel_match, &Match::red_gain, fractions.second, &Digits::red_gain, 0, 100, 1, 10>,
+                DmxNodeParamsConst::kPanel2RedGainFine),
+        MakeKey(SetPanelValue<panel_match, &Match::green_gain, fractions.second, &Digits::green_gain, 0, 100, 1, 1>,
+                DmxNodeParamsConst::kPanel2GreenGain),
+        MakeKey(SetPanelValue<panel_match, &Match::green_gain, fractions.second, &Digits::green_gain, 0, 100, 1, 10>,
+                DmxNodeParamsConst::kPanel2GreenGainFine),
+        MakeKey(SetPanelValue<panel_match, &Match::blue_gain, fractions.second, &Digits::blue_gain, 0, 100, 1, 1>,
+                DmxNodeParamsConst::kPanel2BlueGain),
+        MakeKey(SetPanelValue<panel_match, &Match::blue_gain, fractions.second, &Digits::blue_gain, 0, 100, 1, 10>,
+                DmxNodeParamsConst::kPanel2BlueGainFine),
     };
+    ConfigStore::Instance().Copy(&fractions, &ConfigurationStore::panel_fractions);
     ConfigStore::Instance().Copy(&panel_settings, &ConfigurationStore::rgb_panel);
     ConfigStore::Instance().Copy(&panel_match, &ConfigurationStore::panel_match);
     if (panel_match.independent != 1) {
+        fractions.second = fractions.first;
         panel_match = {0, panel_settings.brightness, panel_settings.gamma_tenths,
                        panel_settings.red_gain, panel_settings.green_gain, panel_settings.blue_gain, {}};
     }
@@ -115,7 +154,7 @@ void SetPanelPattern(const char* buffer, uint32_t size) {
 void PreviewPanel(const char* buffer, uint32_t size) {
     ParsePanel({buffer, size});
     if (auto* panel = DmxNodeNodeType::Get()->GetOutput()) {
-        panel->SetCalibration(panel_settings, true, panel_match);
+        panel->SetCalibration(panel_settings, true, panel_match, fractions);
     }
 }
 } // namespace action
@@ -184,6 +223,7 @@ void DmxNodeParams::Store(std::string_view buffer) {
     ParsePanel(buffer);
     ConfigStore::Instance().Store(&panel_settings, &ConfigurationStore::rgb_panel);
     ConfigStore::Instance().Store(&panel_match, &ConfigurationStore::panel_match);
+    ConfigStore::Instance().Store(&fractions, &ConfigurationStore::panel_fractions);
 #endif
     ParseJsonWithTable(buffer, kDmxNodeKeys);
     ConfigStore::Instance().Store(&store_dmxnode, &ConfigurationStore::dmx_node);
@@ -209,7 +249,8 @@ void DmxNodeParams::Set() {
         ConfigStore::Instance().Copy(&settings, &ConfigurationStore::rgb_panel);
         common::store::PanelMatch match;
         ConfigStore::Instance().Copy(&match, &ConfigurationStore::panel_match);
-        panel->SetCalibration(settings, false, match);
+        ConfigStore::Instance().Copy(&fractions, &ConfigurationStore::panel_fractions);
+        panel->SetCalibration(settings, false, match, fractions);
     }
 #endif
     dmx_node->SetFailSafe(failsafe);

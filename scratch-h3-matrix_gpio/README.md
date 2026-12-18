@@ -259,8 +259,8 @@ match the middle greys. Higher gamma darkens midtones. **Copy panel 1**
 resets the second profile to the first. **Save** with separate adjustment
 off makes both panels share the first profile. **Return to sACN** ends the test.
 
-For example, POST `{"panel_independent":1,"panel2_gamma_tenths":21}`
-to `/json/action/panel` to preview a second gamma of 2.1. The second
+For example, POST `{"panel_independent":1,"panel2_gamma_hundredths":211}`
+to `/json/action/panel` to preview a second gamma of 2.11. The second
 panel uses the same keys as the first with `panel2_` in place of `panel_`.
 Use `{"panel_independent":0}` to link the profiles again. POST to
 `/json/config/dmxnode` to save instead. The test pattern name is `match`.
@@ -274,9 +274,17 @@ when calibrating gamma and use the receiver brightness to limit the output.
 
 | Control | Range | Default | JSON field |
 | --- | --- | --- | --- |
-| Panel brightness | 1–100% | 100% | `panel_brightness` |
-| Gamma | 1.0–3.0 in 0.1 steps | 1.0 (linear) | `panel_gamma_tenths` (10–30) |
-| Red, green, blue gain | 0–100% each | 100% | `panel_red_gain`, `panel_green_gain`, `panel_blue_gain` |
+| Panel brightness | 1–100% in 0.1% steps | 100% | `panel_brightness_tenths` (10–1000) |
+| Gamma | 1.00–3.00 in 0.01 steps | 1.00 (linear) | `panel_gamma_hundredths` (100–300) |
+| Red, green, blue gain | 0–100% in 0.1% steps | 100% | `panel_red_gain_tenths`, `panel_green_gain_tenths`, `panel_blue_gain_tenths` (0–1000) |
+
+The receiver interpolates between adjacent 16-bit gamma curves. Nearby
+settings can give the same PWM count for a particular input shade.
+Older clients can still use `panel_brightness`, `panel_gamma_tenths` and
+`panel_red_gain`, `panel_green_gain`, `panel_blue_gain`. These fields
+omit the last digit on read and clear it on write. Send only one version
+of each setting. Include the entire desired calibration in each preview
+because the receiver starts each preview from saved values.
 
 Gamma above 1.0 darkens midtones. Each channel passes through the gamma
 curve before gain and brightness are applied. The firmware keeps the original

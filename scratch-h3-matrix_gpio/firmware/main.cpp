@@ -40,7 +40,9 @@ int main() {
     matrix.SetWiring(settings.wiring);
     common::store::PanelMatch match;
     config_store.Copy(&match, &ConfigurationStore::panel_match);
-    matrix.SetCalibration(settings, false, match);
+    common::store::PanelFractions fractions;
+    config_store.Copy(&fractions, &ConfigurationStore::panel_fractions);
+    matrix.SetCalibration(settings, false, match, fractions);
     matrix.Start();
     matrix.Print();
     node.SetOutput(&matrix);

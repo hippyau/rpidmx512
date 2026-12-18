@@ -149,6 +149,30 @@ void TestStack() {
     panel.SetCalibration({});
     panel.SetPattern("off");
     assert(chain == uncalibrated);
+    // Fractional settings are per connector, including after a wiring change.
+    panel.SetWiring(12);
+    first.brightness = 98;
+    first.gamma_tenths = 10;
+    match = {1, 99, 10, 101, 93, 101, {}};
+    common::store::PanelFractions fractions{};
+    fractions.first.brightness = 7;
+    fractions.second = {8, 1, 0, 3, 0};
+    panel.SetPattern("green");
+    panel.SetCalibration(first, true, match, fractions);
+    assert(panel.GetCalibration().brightness_tenths == 987);
+    assert(panel.GetCalibration(1).gamma_hundredths == 101);
+    assert(panel.GetCalibration(1).gain_tenths[1] == 923);
+    assert(chain[1] == 234 && chain[64*3+1] == 251);
+    panel.SetPattern("grey50");
+    assert(chain[1] == 116);
+    panel.SetCalibration(first, false, match, fractions);
+    assert(!panel.IsPreview());
+    memset(&fractions, 255, sizeof(fractions));
+    panel.SetCalibration(first, true, match, fractions);
+    assert(panel.GetCalibration(1).gamma_hundredths == 100);
+    assert(panel.GetCalibration(1).gain_tenths[1] == 920);
+    panel.SetCalibration({});
+    panel.SetPattern("off");
     // Half-duty comparison on the installed profile, across all 256 inputs.
     panel.SetWiring(8);
     panel.SetPrecision(true);
@@ -276,7 +300,7 @@ int main(int argc, char**) {
     common::store::RgbPanel settings{};
     settings.brightness = 5;
     panel.SetCalibration(settings);
-    assert(panel.GetCalibration().brightness == 5);
+    assert(panel.GetCalibration().brightness_tenths == 50);
     panel.OnDataLoss(dmxnode::FailSafe::kOn);
     assert(panel.GetState() == "blackout"sv);
     panel.Sync();

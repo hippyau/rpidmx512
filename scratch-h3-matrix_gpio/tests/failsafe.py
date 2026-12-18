@@ -49,6 +49,9 @@ def run(target):
         neutral["panel_independent"] = 0
         calibration["panel_independent"] = original["panel_independent"]
         calibration.update({k: v for k, v in original.items() if k.startswith("panel2_")})
+    if "panel_brightness_tenths" in original:
+        calibration = {k: v for k, v in original.items() if k == "panel_independent" or
+                       k.endswith(("_brightness_tenths", "_gamma_hundredths", "_gain_tenths"))}
     cid = uuid.uuid4().bytes
     seq = 0
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:

@@ -69,13 +69,14 @@ class RgbPanelDmx final : public RgbPanel {
     void RunPattern(uint32_t now);
 
     struct Calibration {
-        uint8_t brightness{100};
-        uint8_t gamma_tenths{10};
-        uint8_t gain[3]{100, 100, 100};
+        uint16_t brightness_tenths{1000};
+        uint16_t gamma_hundredths{100};
+        uint16_t gain_tenths[3]{1000, 1000, 1000};
         bool operator==(const Calibration&) const = default;
     };
     void SetCalibration(const common::store::RgbPanel& settings, bool preview = false,
-                        const common::store::PanelMatch& match = {});
+                        const common::store::PanelMatch& match = {},
+                        const common::store::PanelFractions& fractions = {});
     bool IsPreview() const { return calibration_ != saved_; }
     const Calibration& GetCalibration(unsigned index = 0) const { return calibration_.panels[index]; }
     void SetPrecision(bool enabled);

@@ -76,6 +76,7 @@ class HttpDeamonHandleRequest {
     uint32_t upload_size_{0};
 
     char* uri_{nullptr};
+    char pending_post_uri_[128];
     char* file_data_{nullptr};
     char* firmwarefile_name_{nullptr};
     char* receive_buffer_{nullptr};

@@ -586,6 +586,17 @@ struct PanelMatch {
     uint8_t reserved[2];
 } PACKED;
 
+// Extra decimal places for the two HUB75 profiles. Legacy fields keep
+// their offsets. Erased digits (0xff) read as zero.
+struct PanelDigits {
+    uint8_t brightness, gamma_tenths, red_gain, green_gain, blue_gain;
+} PACKED;
+
+struct PanelFractions {
+    PanelDigits first, second;
+    uint8_t reserved[2];
+} PACKED;
+
 struct Widget {
     uint32_t set_list;
     uint8_t break_time;
@@ -753,6 +764,7 @@ struct ConfigurationStore {
     common::store::RgbPanel rgb_panel;
     common::store::Widget widget;
     common::store::PanelMatch panel_match;
+    common::store::PanelFractions panel_fractions;
 } PACKED;
 
 static_assert(offsetof(ConfigurationStore, global) == 16, "Wrong offset: global");

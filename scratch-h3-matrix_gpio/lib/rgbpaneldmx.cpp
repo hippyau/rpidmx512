@@ -89,34 +89,41 @@ constexpr auto kFineGamma = [] {
 
 uint8_t HalfDutyCode(uint16_t curve, unsigned scale) {
     constexpr auto width = rgbpanel::kPwmWidth;
-    constexpr uint64_t divisor = 65535ULL * 5000;
+    constexpr uint64_t divisor = 65535ULL * 500000;
     const auto steps = (static_cast<uint64_t>(curve) * scale * width + divisor / 2) / divisor;
     // Choose the lowest 8-bit code that the existing encoder maps to steps.
     return static_cast<uint8_t>((steps * 255 + width - 1) / width);
 }
 
-uint8_t DecodeGain(uint8_t stored) {
-    return stored >= 1 && stored <= 101 ? stored - 1 : 100;
+uint16_t WithDigit(unsigned base, unsigned digit, unsigned maximum) {
+    return static_cast<uint16_t>(base * 10 + (digit < 10 && base < maximum ? digit : 0));
+}
+
+uint16_t DecodeGain(uint8_t stored, uint8_t digit) {
+    return stored >= 1 && stored <= 101 ? WithDigit(stored - 1U, digit, 100) : 1000;
 }
 
 template <typename Settings>
-RgbPanelDmx::Calibration DecodeCalibration(const Settings& settings) {
+RgbPanelDmx::Calibration DecodeCalibration(const Settings& settings, const common::store::PanelDigits& digits) {
     RgbPanelDmx::Calibration next;
-    if (settings.brightness >= 1 && settings.brightness <= 100) next.brightness = settings.brightness;
-    if (settings.gamma_tenths >= 10 && settings.gamma_tenths <= 30) next.gamma_tenths = settings.gamma_tenths;
-    next.gain[0] = DecodeGain(settings.red_gain);
-    next.gain[1] = DecodeGain(settings.green_gain);
-    next.gain[2] = DecodeGain(settings.blue_gain);
+    if (settings.brightness >= 1 && settings.brightness <= 100)
+        next.brightness_tenths = WithDigit(settings.brightness, digits.brightness, 100);
+    if (settings.gamma_tenths >= 10 && settings.gamma_tenths <= 30)
+        next.gamma_hundredths = WithDigit(settings.gamma_tenths, digits.gamma_tenths, 30);
+    next.gain_tenths[0] = DecodeGain(settings.red_gain, digits.red_gain);
+    next.gain_tenths[1] = DecodeGain(settings.green_gain, digits.green_gain);
+    next.gain_tenths[2] = DecodeGain(settings.blue_gain, digits.blue_gain);
     return next;
 }
 } // namespace
 
 void RgbPanelDmx::SetCalibration(const common::store::RgbPanel& settings, bool preview,
-                                 const common::store::PanelMatch& match) {
+                                 const common::store::PanelMatch& match,
+                                 const common::store::PanelFractions& fractions) {
     Profiles next;
     next.independent = GetChain() == 2 && match.independent == 1;
-    next.panels[0] = DecodeCalibration(settings);
-    next.panels[1] = next.independent ? DecodeCalibration(match) : next.panels[0];
+    next.panels[0] = DecodeCalibration(settings, fractions.first);
+    next.panels[1] = next.independent ? DecodeCalibration(match, fractions.second) : next.panels[0];
     if (!preview) saved_ = next;
     if (next == calibration_) return;
 
@@ -135,21 +142,28 @@ void RgbPanelDmx::RebuildTables() {
     // more than half of full output, instead of clipping highlights.
     if (GetChain() != 2) precision_ = false;
     for (const auto& profile : calibration_.panels) {
-        for (auto gain : profile.gain) {
-            if (gain * profile.brightness > 5000) precision_ = false;
+        for (auto gain : profile.gain_tenths) {
+            if (gain * profile.brightness_tenths > 500000) precision_ = false;
         }
     }
     linear_full_ = true;
     for (unsigned index = 0; index < GetChain(); ++index) {
         const auto& profile = calibration_.panels[index];
         linear_full_ &= profile == Calibration{};
-        const auto& curve = kGamma[profile.gamma_tenths - 10];
-        for (unsigned c = 0; c < 3; ++c) {
-            for (unsigned x = 0; x < 256; ++x) {
-                const auto scale = static_cast<unsigned>(profile.gain[c]) * profile.brightness;
+        // Interpolate between adjacent 16-bit curves when setting the LUT.
+        // No floating point or extra per-pixel work in the scan loop.
+        const unsigned lower = profile.gamma_hundredths / 10U - 10U;
+        const unsigned weight = profile.gamma_hundredths % 10U;
+        for (unsigned x = 0; x < 256; ++x) {
+            unsigned curve = kFineGamma[lower][x];
+            if (weight != 0)
+                curve = (curve * (10 - weight) + kFineGamma[lower + 1][x] * weight + 5) / 10;
+            const unsigned code = weight == 0 ? kGamma[lower][x] : (curve + 128) / 257;
+            for (unsigned c = 0; c < 3; ++c) {
+                const auto scale = static_cast<unsigned>(profile.gain_tenths[c]) * profile.brightness_tenths;
                 lut_[index][c][x] = precision_
-                    ? HalfDutyCode(kFineGamma[profile.gamma_tenths - 10][x], scale)
-                    : static_cast<uint8_t>(curve[x] * scale / 10000);
+                    ? HalfDutyCode(static_cast<uint16_t>(curve), scale)
+                    : static_cast<uint8_t>(code * scale / 1000000);
             }
         }
     }

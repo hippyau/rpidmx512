@@ -44,21 +44,31 @@ uint32_t GetDmxNode(char* buffer, uint32_t length) {
 #ifdef OUTPUT_DMX_RGBPANEL
         auto* panel = dmx_node->GetOutput();
         const auto& calibration = panel->GetCalibration();
-        doc[DmxNodeParamsConst::kPanelBrightness.name] = static_cast<uint32_t>(calibration.brightness);
-        doc[DmxNodeParamsConst::kPanelGamma.name] = static_cast<uint32_t>(calibration.gamma_tenths);
-        doc[DmxNodeParamsConst::kPanelRedGain.name] = static_cast<uint32_t>(calibration.gain[0]);
-        doc[DmxNodeParamsConst::kPanelGreenGain.name] = static_cast<uint32_t>(calibration.gain[1]);
-        doc[DmxNodeParamsConst::kPanelBlueGain.name] = static_cast<uint32_t>(calibration.gain[2]);
+        doc[DmxNodeParamsConst::kPanelBrightness.name] = static_cast<uint32_t>(calibration.brightness_tenths) / 10U;
+        doc[DmxNodeParamsConst::kPanelBrightnessFine.name] = static_cast<uint32_t>(calibration.brightness_tenths);
+        doc[DmxNodeParamsConst::kPanelGamma.name] = static_cast<uint32_t>(calibration.gamma_hundredths) / 10U;
+        doc[DmxNodeParamsConst::kPanelGammaFine.name] = static_cast<uint32_t>(calibration.gamma_hundredths);
+        doc[DmxNodeParamsConst::kPanelRedGain.name] = static_cast<uint32_t>(calibration.gain_tenths[0]) / 10U;
+        doc[DmxNodeParamsConst::kPanelRedGainFine.name] = static_cast<uint32_t>(calibration.gain_tenths[0]);
+        doc[DmxNodeParamsConst::kPanelGreenGain.name] = static_cast<uint32_t>(calibration.gain_tenths[1]) / 10U;
+        doc[DmxNodeParamsConst::kPanelGreenGainFine.name] = static_cast<uint32_t>(calibration.gain_tenths[1]);
+        doc[DmxNodeParamsConst::kPanelBlueGain.name] = static_cast<uint32_t>(calibration.gain_tenths[2]) / 10U;
+        doc[DmxNodeParamsConst::kPanelBlueGainFine.name] = static_cast<uint32_t>(calibration.gain_tenths[2]);
         if (panel->GetChain() == 2) {
             const auto& second = panel->GetCalibration(1);
             doc["panel_precision"] = static_cast<uint32_t>(panel->IsPrecision());
             doc["panel_wiring"] = static_cast<uint32_t>(panel->GetWiring());
             doc[DmxNodeParamsConst::kIndependent.name] = static_cast<uint32_t>(panel->IsIndependent());
-            doc[DmxNodeParamsConst::kPanel2Brightness.name] = static_cast<uint32_t>(second.brightness);
-            doc[DmxNodeParamsConst::kPanel2Gamma.name] = static_cast<uint32_t>(second.gamma_tenths);
-            doc[DmxNodeParamsConst::kPanel2RedGain.name] = static_cast<uint32_t>(second.gain[0]);
-            doc[DmxNodeParamsConst::kPanel2GreenGain.name] = static_cast<uint32_t>(second.gain[1]);
-            doc[DmxNodeParamsConst::kPanel2BlueGain.name] = static_cast<uint32_t>(second.gain[2]);
+            doc[DmxNodeParamsConst::kPanel2Brightness.name] = static_cast<uint32_t>(second.brightness_tenths) / 10U;
+            doc[DmxNodeParamsConst::kPanel2BrightnessFine.name] = static_cast<uint32_t>(second.brightness_tenths);
+            doc[DmxNodeParamsConst::kPanel2Gamma.name] = static_cast<uint32_t>(second.gamma_hundredths) / 10U;
+            doc[DmxNodeParamsConst::kPanel2GammaFine.name] = static_cast<uint32_t>(second.gamma_hundredths);
+            doc[DmxNodeParamsConst::kPanel2RedGain.name] = static_cast<uint32_t>(second.gain_tenths[0]) / 10U;
+            doc[DmxNodeParamsConst::kPanel2RedGainFine.name] = static_cast<uint32_t>(second.gain_tenths[0]);
+            doc[DmxNodeParamsConst::kPanel2GreenGain.name] = static_cast<uint32_t>(second.gain_tenths[1]) / 10U;
+            doc[DmxNodeParamsConst::kPanel2GreenGainFine.name] = static_cast<uint32_t>(second.gain_tenths[1]);
+            doc[DmxNodeParamsConst::kPanel2BlueGain.name] = static_cast<uint32_t>(second.gain_tenths[2]) / 10U;
+            doc[DmxNodeParamsConst::kPanel2BlueGainFine.name] = static_cast<uint32_t>(second.gain_tenths[2]);
         }
         doc["panel_preview"] = panel->IsPreview();
         doc["panel_pattern"] = panel->GetPattern();
