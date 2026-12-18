@@ -31,6 +31,7 @@
 #include <cstdio>
 
 #include "rgbpanel.h"
+#include "pairedpwm.h"
 #include "h3_spi.h"
 #include "h3_i2c.h"
 #include "h3_gpio.h"
@@ -124,7 +125,7 @@ void RgbPanel::PlatformInit() {
     H3GpioClr(HUB75B_G2);
     H3GpioClr(HUB75B_B2);
 
-    s_nBufferSize = columns_ * rows_ * kPwmWidth;
+    s_nBufferSize = columns_ * ((rows_ + 1U) / 2U) * kPwmWidth;
     DEBUG_PRINTF("nBufferSize=%u", static_cast<unsigned>(s_nBufferSize));
 
     s_pFramebuffer1 = new uint32_t[s_nBufferSize];
@@ -274,6 +275,14 @@ void RgbPanel::SetPixel(uint32_t column, uint32_t row, uint8_t red, uint8_t gree
             s_pFramebuffer1[kIndex] = value;
         }
     }
+}
+
+void RgbPanel::SetFrame(const uint8_t* rgb) {
+    assert(rgb != nullptr);
+    assert(rows_ % 2 == 0);
+    WaitForSwap();
+    EncodeFrame<HUB75B_R1, HUB75B_G1, HUB75B_B1, HUB75B_R2, HUB75B_G2, HUB75B_B2>(
+        s_pFramebuffer1, rgb, columns_, rows_, s_pTablePWM);
 }
 
 void RgbPanel::WaitForSwap() {

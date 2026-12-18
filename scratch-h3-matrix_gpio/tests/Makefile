@@ -9,3 +9,6 @@ test:
 	$(CXX) -std=c++23 $(CPPFLAGS) $(CXXFLAGS) mapping.cpp ../lib/rgbpaneldmx.cpp \
 	    $(ROOT)/lib-rgbpanel/src/rgbpanel.cpp -o ../build_h3/tests/mapping.elf
 	../build_h3/tests/mapping.elf
+	$(CXX) -std=c++23 -O3 $(CPPFLAGS) $(CXXFLAGS) -I$(ROOT)/lib-rgbpanel/src/h3 \
+	    pairedpwm.cpp -o ../build_h3/tests/pairedpwm.elf
+	../build_h3/tests/pairedpwm.elf

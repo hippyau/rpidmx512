@@ -53,3 +53,30 @@ swapped colors, broken rows and gaps in the moving line. The preview shows
 full colors. The sender scales channel values to 35% and sends 25 frames per
 second over unicast sACN. It sends black and terminates the streams on normal
 exit or Ctrl+C. Stop any other sACN source for these universes before testing.
+
+## Timing diagnostics
+
+The sender unicasts all 13 data universes, then multicasts one E1.31 sync packet
+to 239.255.249.255 (sync address 63999) on the same interface. Both use UDP
+port 5568 and the same source CID. Allow this group through the switch.
+Use `--sync-delay-ms 8` to test delivery order. Use `--no-sync` to compare
+ordinary sACN after allowing the previous stream to time out.
+
+```sh
+python3 tests/animate.py --timing --target 192.168.1.142 --loops 20
+python3 tests/animate.py --alignment --target 192.168.1.142 --loops 5
+python3 -B tests/test_animate.py
+```
+
+Both diagnostics run at 40 frames per second. The timing sweep moves one
+column per frame. The pink markers on rows 0 and 31 should line up. The lower
+marker occupies universe 13. The alignment pattern sends identical rows and
+cycles through four two-second phases, holding still, moving right, holding
+still and moving left. Look for a step between rows 15 and 16 during motion
+and check whether it persists during the stationary phases. The sender reports
+local scheduling overruns. It cannot count frames actually displayed.
+Use the live panel for timing because GIF delays have 10 ms resolution.
+
+The H3 driver packs upper and lower RGB pixels into the same GPIO word.
+`make -C tests` also compares every PWM word against a two-pass reference.
+Run `build_h3/tests/pairedpwm.elf --bench` for a host-only comparison.

@@ -18,12 +18,10 @@ void RgbPanel::Show() {
     pending = true;
     ++shows;
 }
-void RgbPanel::SetPixel(uint32_t col, uint32_t row, uint8_t r, uint8_t g, uint8_t b) {
-    assert(!pending && col < 64 && row < 32);
-    const auto i = (row * 64 + col) * 3;
-    frame[i] = r;
-    frame[i + 1] = g;
-    frame[i + 2] = b;
+void RgbPanel::SetPixel(uint32_t, uint32_t, uint8_t, uint8_t, uint8_t) { assert(false); }
+void RgbPanel::SetFrame(const uint8_t* rgb) {
+    WaitForSwap();
+    memcpy(frame.data(), rgb, frame.size());
 }
 
 int main() {

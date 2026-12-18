@@ -42,16 +42,7 @@ void RgbPanelDmx::Update(uint32_t port, const uint8_t* data, uint32_t length, bo
 }
 
 void RgbPanelDmx::Sync() {
-    // The refresh core swaps buffers asynchronously. Repaint the whole back
-    // buffer so unchanged universes survive successive swaps.
-    WaitForSwap();
-    const auto* rgb = pixels_;
-    for (uint32_t row = 0; row < kRows; ++row) {
-        for (uint32_t col = 0; col < kColumns; ++col) {
-            SetPixel(col, row, rgb[0], rgb[1], rgb[2]);
-            rgb += 3;
-        }
-    }
+    SetFrame(pixels_);
     Show();
 }
 
