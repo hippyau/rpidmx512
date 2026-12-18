@@ -29,6 +29,7 @@
 
 #include <cstdint>
 
+#include "configurationstore.h"
 #include "dmxnode.h"
 #include "rgbpanel.h"
 
@@ -54,8 +55,15 @@ class RgbPanelDmx final : public RgbPanel {
     void Sync(uint32_t) {}
     void Sync();
     void OnDataLoss(dmxnode::FailSafe mode);
-    void SetBrightness(uint8_t percent);
-    uint8_t GetBrightness() const { return brightness_; }
+    struct Calibration {
+        uint8_t brightness{100};
+        uint8_t gamma_tenths{10};
+        uint8_t gain[3]{100, 100, 100};
+        bool operator==(const Calibration&) const = default;
+    };
+    void SetCalibration(const common::store::RgbPanel& settings, bool preview = false);
+    bool IsPreview() const { return calibration_ != saved_; }
+    const Calibration& GetCalibration() const { return calibration_; }
     const char* GetState() const;
     uint8_t GetPeak() const;
 
@@ -70,7 +78,9 @@ class RgbPanelDmx final : public RgbPanel {
     uint8_t pixels_[kBytes]{};
     uint8_t last_[kBytes]{};
     uint8_t output_[kBytes]{};
-    uint8_t brightness_{100};
+    Calibration calibration_{}, saved_{};
+    uint8_t lut_[3][256]{};
+    bool linear_full_{true};
     State state_{State::Waiting};
     bool pending_{false};
 };

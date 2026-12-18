@@ -55,13 +55,42 @@ void DmxNodeParams::SetNodeName(std::string_view value) {
 }
 
 #ifdef OUTPUT_DMX_RGBPANEL
-void DmxNodeParams::SetPanelBrightness(std::string_view value) {
+namespace {
+// The JSON parser uses synchronous function callbacks. Parse into a copy
+// so a live preview cannot schedule a config-store erase or write.
+common::store::RgbPanel panel_settings;
+
+template <uint8_t common::store::RgbPanel::* Field, uint32_t Low, uint32_t High, uint8_t Offset = 0>
+void SetPanelValue(std::string_view value) {
     if (value.empty() || value.size() > 3 || value.find_first_not_of("0123456789") != std::string_view::npos) return;
-    uint8_t percent;
-    if (ParseInRange<uint32_t>(value, 1, 100, &percent)) {
-        ConfigStore::Instance().RgbPanelUpdate(&common::store::RgbPanel::brightness, percent);
+    uint8_t parsed;
+    if (ParseInRange<uint32_t>(value, Low, High, &parsed)) {
+        panel_settings.*Field = static_cast<uint8_t>(parsed + Offset);
     }
 }
+
+void ParsePanel(std::string_view buffer) {
+    using Settings = common::store::RgbPanel;
+    static constexpr Key keys[] = {
+        MakeKey(SetPanelValue<&Settings::brightness, 1, 100>, DmxNodeParamsConst::kPanelBrightness),
+        MakeKey(SetPanelValue<&Settings::gamma_tenths, 10, 30>, DmxNodeParamsConst::kPanelGamma),
+        MakeKey(SetPanelValue<&Settings::red_gain, 0, 100, 1>, DmxNodeParamsConst::kPanelRedGain),
+        MakeKey(SetPanelValue<&Settings::green_gain, 0, 100, 1>, DmxNodeParamsConst::kPanelGreenGain),
+        MakeKey(SetPanelValue<&Settings::blue_gain, 0, 100, 1>, DmxNodeParamsConst::kPanelBlueGain),
+    };
+    ConfigStore::Instance().Copy(&panel_settings, &ConfigurationStore::rgb_panel);
+    ParseJsonWithTable(buffer, keys);
+}
+} // namespace
+
+namespace action {
+void PreviewPanel(const char* buffer, uint32_t size) {
+    ParsePanel({buffer, size});
+    if (auto* panel = DmxNodeNodeType::Get()->GetOutput()) {
+        panel->SetCalibration(panel_settings, true);
+    }
+}
+} // namespace action
 #endif
 
 void DmxNodeParams::SetFailsafe(std::string_view value) {
@@ -123,6 +152,10 @@ void DmxNodeParams::SetOutputStylePort(std::string_view key, std::string_view va
 }
 
 void DmxNodeParams::Store(std::string_view buffer) {
+#ifdef OUTPUT_DMX_RGBPANEL
+    ParsePanel(buffer);
+    ConfigStore::Instance().Store(&panel_settings, &ConfigurationStore::rgb_panel);
+#endif
     ParseJsonWithTable(buffer, kDmxNodeKeys);
     ConfigStore::Instance().Store(&store_dmxnode, &ConfigurationStore::dmx_node);
 }
@@ -141,7 +174,9 @@ void DmxNodeParams::Set() {
     }
     // The output is attached after the node loads its initial configuration.
     if (auto* panel = dmx_node->GetOutput()) {
-        panel->SetBrightness(ConfigStore::Instance().RgbPanelGet(&common::store::RgbPanel::brightness));
+        common::store::RgbPanel settings;
+        ConfigStore::Instance().Copy(&settings, &ConfigurationStore::rgb_panel);
+        panel->SetCalibration(settings);
     }
 #endif
     dmx_node->SetFailSafe(failsafe);

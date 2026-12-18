@@ -179,8 +179,32 @@ off. The panel clears at the end or on Ctrl+C.
 
 ## Panel settings and loss of signal
 
-Open `/config` and use **DMX Node** for the HUB75 brightness limit (1–100%)
-and failsafe. The node name is optional. **Status display (OLED)** controls
+Open `/config` and use **DMX Node** for panel calibration and failsafe.
+Drag a slider or enter a number to preview changes immediately. Preview uses
+RAM and persists across page reloads. **Revert** restores the saved calibration
+without changing the other form fields. **Save** stores the DMX Node settings
+across reboots. Only the calibration controls preview live.
+The player scales RGB values before sending. Set its panel level to 100%
+when calibrating gamma and use the receiver brightness to limit the output.
+
+| Control | Range | Default | JSON field |
+| --- | --- | --- | --- |
+| Panel brightness | 1–100% | 100% | `panel_brightness` |
+| Gamma | 1.0–3.0 in 0.1 steps | 1.0 (linear) | `panel_gamma_tenths` (10–30) |
+| Red, green, blue gain | 0–100% each | 100% | `panel_red_gain`, `panel_green_gain`, `panel_blue_gain` |
+
+Gamma above 1.0 darkens midtones. Each channel passes through the gamma
+curve before gain and brightness are applied. The firmware keeps the original
+RGB frame so edits also work in Hold. White failsafe respects all three gains.
+Send partial JSON updates to `/json/config/dmxnode`, for example
+`{"panel_gamma_tenths":18,"panel_green_gain":90}`. Invalid fields are ignored.
+
+For live preview, POST the desired calibration to `/json/action/panel`.
+Each preview starts from saved settings, so send all adjustments together.
+POST `{}` to revert. GET `/json/config/dmxnode` reports the active values and
+`panel_preview` indicates whether they differ from saved calibration.
+
+The node name is optional. **Status display (OLED)** controls
 the separate text display. The panel geometry stays fixed at 64×32.
 
 | Failsafe | Result on loss of the single sACN source |
@@ -204,5 +228,5 @@ send black before terminating, so Hold will keep black in that case.
 
 For a live test, stop other senders, select Hold and use universes 1–13.
 Run `python3 -B tests/failsafe.py --target 192.168.1.142`. It temporarily sets
-brightness to 5%, tests all three modes and recovery, then clears the panel
-and restores Hold and the previous brightness.
+brightness to 5%, tests calibration, all three modes and recovery, then clears
+the panel and restores Hold and the previous calibration.

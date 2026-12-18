@@ -35,7 +35,9 @@ int main() {
 
     DmxNodeNode node;
     static RgbPanelDmx matrix;
-    matrix.SetBrightness(config_store.RgbPanelGet(&common::store::RgbPanel::brightness));
+    common::store::RgbPanel settings;
+    config_store.Copy(&settings, &ConfigurationStore::rgb_panel);
+    matrix.SetCalibration(settings);
     matrix.Start();
     matrix.Print();
     node.SetOutput(&matrix);

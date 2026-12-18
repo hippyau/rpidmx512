@@ -59,19 +59,115 @@ window.dmxnode = {
                 <div class="row"><label>Signal loss</label>
                     <span>After ${json.failsafe_timeout_ms / 1000} s without data or on stream termination</span>
                 </div>
-                <div class="row"><label for="panel_brightness">Panel brightness (%)</label>
-                    <input id="panel_brightness" data-key="panel_brightness" type="number" min="1" max="100" required>
+                <h3>Live calibration</h3>
+                <div class="calibration"></div>
+                <div class="row">
+                    <small role="status" style="flex:1"></small>
+                    <button type="button" class="revert">Revert</button>
                 </div>
                 <div class="row"><label>Panel output</label>
-                    <output></output><button type="button">Refresh</button>
+                    <output></output><button type="button" class="refresh">Refresh</button>
                 </div>
             `);
+            const status = form.querySelector('[role="status"]');
+            const controls = form.querySelector(".calibration");
+            const sliders = [
+                ["panel_brightness", "Brightness (%)", 1, 100],
+                ["panel_gamma_tenths", "Gamma", 10, 30],
+                ["panel_red_gain", "Red gain (%)", 0, 100],
+                ["panel_green_gain", "Green gain (%)", 0, 100],
+                ["panel_blue_gain", "Blue gain (%)", 0, 100]
+            ].map(([key, label, min, max]) => {
+                const factor = key === "panel_gamma_tenths" ? 10 : 1;
+                const row = document.createElement("div");
+                row.className = "row";
+                row.innerHTML = `
+                    <label for="${key}">${label}</label>
+                    <input id="${key}" type="range" min="${min}" max="${max}"
+                        style="flex:1;min-width:50px;max-width:320px">
+                    <input aria-label="${label} value" type="number" min="${min/factor}"
+                        max="${max/factor}" step="${1/factor}" required style="width:60px;margin-left:8px">`;
+                controls.appendChild(row);
+                const [slider, number] = row.querySelectorAll("input");
+                function set(value) {
+                    slider.value = value;
+                    number.value = (value / factor).toFixed(factor === 10 ? 1 : 0);
+                    slider.setAttribute("aria-valuetext", number.value);
+                }
+                set(json[key]);
+                slider.oninput = () => {
+                    set(slider.valueAsNumber);
+                    preview();
+                };
+                number.oninput = () => {
+                    if (!number.validity.valid) return;
+                    slider.value = Math.round(number.valueAsNumber * factor);
+                    slider.setAttribute("aria-valuetext", number.value);
+                    preview();
+                };
+                return { key, slider, set };
+            });
+
+            const values = () => Object.fromEntries(sliders.map(({key, slider}) => [key, slider.valueAsNumber]));
             const showState = data => {
                 form.querySelector("output").textContent = data
                     ? data.panel_state + " (peak " + data.panel_peak + "/255)" : "Unavailable";
             };
+            const showSaved = data => {
+                status.textContent = data.panel_preview ? "Live preview · Save to keep changes" : "Using saved calibration";
+            };
             showState(json);
-            form.querySelector('button[type="button"]').onclick = async () => showState(await getJSON(path));
+            showSaved(json);
+            form.querySelector(".refresh").onclick = async () => showState(await getJSON(path));
+
+            // Keep at most one request on the wire and one pending snapshot.
+            let timer, sending, dirty = false;
+            function preview() {
+                dirty = true;
+                if (timer || sending) return;
+                timer = setTimeout(async () => {
+                    timer = null;
+                    dirty = false;
+                    sending = postJSON("action/panel", values());
+                    const ok = await sending;
+                    sending = null;
+                    status.textContent = ok ? "Live preview · Save to keep changes" : "Preview failed · Try again";
+                    if (dirty) preview();
+                }, 50);
+            }
+
+            async function finish(save) {
+                clearTimeout(timer);
+                timer = null;
+                dirty = false;
+                const calibration = values();
+                const settings = save ? {
+                    ...calibration, node_name: nodeName.value, failsafe: mode.value,
+                    disable_merge_timeout: form.querySelector('[data-key="disable_merge_timeout"]').checked
+                } : {};
+                const fields = form.querySelectorAll("input,select,button");
+                fields.forEach(el => el.disabled = true);
+                try {
+                    if (sending) await sending;
+                    const ok = await postJSON(save ? path : "action/panel", settings);
+                    const data = ok && await getJSON(path);
+                    if (!data || data.panel_preview || (save && sliders.some(({key}) => data[key] !== calibration[key]))) {
+                        status.textContent = save ? "Save unconfirmed · Try again" : "Revert failed · Try again";
+                        return;
+                    }
+                    sliders.forEach(({key, set}) => set(data[key]));
+                    if (save) fillDataKeys(div, data);
+                    showState(data);
+                    showSaved(data);
+                } finally {
+                    fields.forEach(el => el.disabled = false);
+                }
+            }
+            form.querySelector(".revert").onclick = () => finish(false);
+            form.onsubmit = event => {
+                event.preventDefault();
+                finish(true);
+            };
         }
 
         const portsContainer = div.querySelector(".ports-container");
@@ -121,12 +217,12 @@ window.dmxnode = {
         }
 
         document.getElementById("modules").appendChild(div);
-        form.onsubmit = () => {
-            saveDataKeyForm(path, div, isPanel ? {
-                afterPost: () => form.querySelector('button[type="button"]').click()
-            } : {});
-            return false;
-        };
+        if (!isPanel) {
+            form.onsubmit = event => {
+                event.preventDefault();
+                saveDataKeyForm(path, div);
+            };
+        }
 
         fillDataKeys(div, json);
     }

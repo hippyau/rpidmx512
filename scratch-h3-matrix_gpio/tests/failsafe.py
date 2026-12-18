@@ -37,7 +37,9 @@ def run(target):
     original = api()
     if original["panel_state"] == "live" or original["failsafe"] != "hold":
         raise RuntimeError("Stop other senders and select Hold before this test")
-    brightness = original["panel_brightness"]
+    neutral = dict(panel_brightness=5, panel_gamma_tenths=10,
+                   panel_red_gain=100, panel_green_gain=100, panel_blue_gain=100)
+    calibration = {key: original[key] for key in neutral}
     cid = uuid.uuid4().bytes
     seq = 0
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
@@ -55,8 +57,18 @@ def run(target):
             time.sleep(0.05)
 
         try:
-            api(panel_brightness=5)
-            check(panel_brightness=5)
+            api(**neutral)
+            check(**neutral)
+            frame(128)
+            check(panel_state="live", panel_peak=6)
+            api(panel_gamma_tenths=20, panel_red_gain=50)
+            check(panel_gamma_tenths=20, panel_red_gain=50, panel_peak=1)
+            api(panel_red_gain=0)
+            check(panel_red_gain=0, panel_peak=0)
+            api(panel_gamma_tenths=31, panel_red_gain=101)
+            check(panel_gamma_tenths=20, panel_red_gain=0)
+            api(**neutral)
+            check(**neutral, panel_peak=6)
             for mode, state, peak in [("hold", "hold", 8), ("off", "blackout", 0), ("on", "white", 12)]:
                 api(failsafe=mode)
                 check(failsafe=mode, panel_brightness=5)
@@ -82,8 +94,8 @@ def run(target):
             frame(0, sync=0)
             frame(0, sync=0, options=0x40)
             check(panel_peak=0)
-            api(panel_brightness=brightness)
-            check(failsafe="hold", panel_brightness=brightness, panel_peak=0)
+            api(**calibration)
+            check(failsafe="hold", **calibration, panel_peak=0)
 
 
 if __name__ == "__main__":

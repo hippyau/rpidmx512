@@ -43,7 +43,13 @@ uint32_t GetDmxNode(char* buffer, uint32_t length) {
     return json::helpers::Serialize(buffer, length, [&](JsonDoc& doc) {
 #ifdef OUTPUT_DMX_RGBPANEL
         const auto* panel = dmx_node->GetOutput();
-        doc[DmxNodeParamsConst::kPanelBrightness.name] = static_cast<uint32_t>(panel->GetBrightness());
+        const auto& calibration = panel->GetCalibration();
+        doc[DmxNodeParamsConst::kPanelBrightness.name] = static_cast<uint32_t>(calibration.brightness);
+        doc[DmxNodeParamsConst::kPanelGamma.name] = static_cast<uint32_t>(calibration.gamma_tenths);
+        doc[DmxNodeParamsConst::kPanelRedGain.name] = static_cast<uint32_t>(calibration.gain[0]);
+        doc[DmxNodeParamsConst::kPanelGreenGain.name] = static_cast<uint32_t>(calibration.gain[1]);
+        doc[DmxNodeParamsConst::kPanelBlueGain.name] = static_cast<uint32_t>(calibration.gain[2]);
+        doc["panel_preview"] = panel->IsPreview();
         doc["panel_state"] = panel->GetState();
         doc["panel_peak"] = static_cast<uint32_t>(panel->GetPeak());
         doc["failsafe_timeout_ms"] = static_cast<uint32_t>(e131::kNetworkDataLossTimeoutSeconds * 1000);

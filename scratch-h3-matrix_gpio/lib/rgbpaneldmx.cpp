@@ -22,6 +22,7 @@
  */
 
 #include <algorithm>
+#include <array>
 #include <cstring>
 
 #include "rgbpaneldmx.h"
@@ -62,20 +63,56 @@ void RgbPanelDmx::OnDataLoss(dmxnode::FailSafe mode) {
     Render();
 }
 
-void RgbPanelDmx::SetBrightness(uint8_t percent) {
-    if (percent == 0 || percent > 100 || brightness_ == percent) return;
-    brightness_ = percent;
+namespace {
+// Generate the curves at compile time. The bare-metal target does not link libm.
+constexpr auto kGamma = [] {
+    std::array<std::array<uint8_t, 256>, 21> curves{};
+    for (unsigned i = 0; i < curves.size(); ++i) {
+        for (unsigned x = 0; x < 256; ++x) {
+            curves[i][x] = static_cast<uint8_t>(255 * __builtin_pow(x / 255.0, (10 + i) / 10.0) + 0.5);
+        }
+    }
+    return curves;
+}();
+
+uint8_t DecodeGain(uint8_t stored) {
+    return stored >= 1 && stored <= 101 ? stored - 1 : 100;
+}
+} // namespace
+
+void RgbPanelDmx::SetCalibration(const common::store::RgbPanel& settings, bool preview) {
+    Calibration next;
+    if (settings.brightness >= 1 && settings.brightness <= 100) next.brightness = settings.brightness;
+    if (settings.gamma_tenths >= 10 && settings.gamma_tenths <= 30) next.gamma_tenths = settings.gamma_tenths;
+    next.gain[0] = DecodeGain(settings.red_gain);
+    next.gain[1] = DecodeGain(settings.green_gain);
+    next.gain[2] = DecodeGain(settings.blue_gain);
+    if (!preview) saved_ = next;
+    if (next == calibration_) return;
+
+    calibration_ = next;
+    linear_full_ = next == Calibration{};
+    const auto& curve = kGamma[next.gamma_tenths - 10];
+    for (unsigned c = 0; c < 3; ++c) {
+        for (unsigned x = 0; x < 256; ++x) {
+            lut_[c][x] = static_cast<uint8_t>(curve[x] * next.gain[c] * next.brightness / 10000);
+        }
+    }
     if (state_ != State::Waiting) Render();
 }
 
 void RgbPanelDmx::Render() {
-    if (state_ == State::White || state_ == State::Blackout) {
-        memset(output_, state_ == State::White ? 255 * brightness_ / 100 : 0, kBytes);
-    } else if (brightness_ == 100) {
-        memcpy(output_, last_, kBytes);
+    if (state_ == State::Blackout) {
+        memset(output_, 0, kBytes);
+    } else if (linear_full_) {
+        if (state_ == State::White) memset(output_, 255, kBytes);
+        else memcpy(output_, last_, kBytes);
     } else {
-        for (uint32_t i = 0; i < kBytes; ++i) {
-            output_[i] = static_cast<uint8_t>(last_[i] * brightness_ / 100);
+        const bool white = state_ == State::White;
+        for (uint32_t i = 0; i < kBytes; i += 3) {
+            for (unsigned c = 0; c < 3; ++c) {
+                output_[i + c] = lut_[c][white ? 255 : last_[i + c]];
+            }
         }
     }
     SetFrame(output_);

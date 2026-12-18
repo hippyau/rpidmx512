@@ -63,6 +63,9 @@ uint32_t Directory(char*, uint32_t);
 }
 
 namespace action {
+#ifdef OUTPUT_DMX_RGBPANEL
+void PreviewPanel(const char*, uint32_t);
+#endif
 void Set(const char*, uint32_t);
 void SetShowFile(const char*, uint32_t);
 } // namespace action
@@ -203,6 +206,9 @@ constexpr Info kFileInfos[] = {
     ENTRY(status::ShowFile, nullptr, nullptr, "status/showfile", nullptr, "Showfile"),
 #endif // NODE_SHOWFILE
     // Action
+#ifdef OUTPUT_DMX_RGBPANEL
+    ENTRY(nullptr, action::PreviewPanel, nullptr, "action/panel", nullptr, nullptr),
+#endif
     ENTRY(nullptr, action::Set, nullptr, "action", nullptr, nullptr),
 #ifdef NODE_SHOWFILE
     ENTRY(nullptr, action::SetShowFile, nullptr, "action/showfile", nullptr, nullptr),
