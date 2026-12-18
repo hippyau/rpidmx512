@@ -26,6 +26,7 @@
 
 #include <cstdint>
 #include <cstring>
+#include <string_view>
 #include <cassert>
 
 namespace rgbpanel
@@ -53,14 +54,13 @@ inline const char* GetType(Types type)
     return "UNDEFINED";
 }
 
-inline Types GetType(const char* string)
+inline Types GetType(std::string_view string)
 {
-    assert(string != nullptr);
     uint32_t index = 0;
 
     for (const char(&type)[kTypeMaxNameLength] : kTypes)
     {
-        if (strcasecmp(string, type) == 0)
+        if (string.size() == strlen(type) && strncasecmp(string.data(), type, string.size()) == 0)
         {
             return static_cast<Types>(index);
         }
@@ -132,6 +132,7 @@ class RgbPanel
     void SetPixel(uint32_t column, uint32_t row, uint8_t red, uint8_t green, uint8_t blue);
     void Cls();
     void Show();
+    void WaitForSwap();
 
     uint32_t GetShowCounter();
     uint32_t GetUpdatesCounter();

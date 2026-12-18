@@ -150,6 +150,9 @@ using DmxNodeOutputType = DmxSend;
 using DmxNodeOutputType = DmxNodeOutputRdmPixel;
 #elif defined(OUTPUT_DMX_ARTNET)
 using DmxNodeOutputType = ArtNetOutput;
+#elif defined(OUTPUT_DMX_RGBPANEL)
+#include "rgbpaneldmx.h"
+using DmxNodeOutputType = RgbPanelDmx;
 #elif defined(OUTPUT_DMX_MONITOR)
 using DmxNodeOutputType = DmxMonitor;
 #elif defined(OUTPUT_DMX_PIXEL)
@@ -176,6 +179,8 @@ using DmxNodeOutputType = TLC59711Dmx;
 namespace dmxnode {
 #if defined(DMXNODE_OUTPUT_DMX) && defined(RDM_CONTROLLER)
 inline constexpr auto kOutputType = OutputType::kDmxRdm;
+#elif defined(OUTPUT_DMX_RGBPANEL)
+inline constexpr auto kOutputType = OutputType::kRgbPanel;
 #elifdef DMXNODE_OUTPUT_DMX
 inline constexpr auto kOutputType = OutputType::kDmx;
 #elif defined(OUTPUT_DMX_PIXEL) || defined(OUTPUT_DMX_PIXEL_MULTI)

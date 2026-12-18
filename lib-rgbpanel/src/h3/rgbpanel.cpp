@@ -276,10 +276,15 @@ void RgbPanel::SetPixel(uint32_t column, uint32_t row, uint8_t red, uint8_t gree
     }
 }
 
-void RgbPanel::Show() {
+void RgbPanel::WaitForSwap() {
     do {
         __DMB();
     } while (s_bDoSwap);
+    __DMB();
+}
+
+void RgbPanel::Show() {
+    WaitForSwap();
 
     s_bDoSwap = true;
     s_nShowCounter++;

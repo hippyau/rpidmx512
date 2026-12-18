@@ -47,7 +47,7 @@ uint32_t GetRgbPanel(char* buffer, uint32_t length)
 void SetRgbPanel(const char* buffer, uint32_t buffer_size)
 {
     ::json::RgbPanelParams rgbpanel_params;
-    rgbpanel_params.Store(buffer, buffer_size);
+    rgbpanel_params.Store(std::string_view{buffer, buffer_size});
     rgbpanel_params.Set();
 }
 } // namespace json::config

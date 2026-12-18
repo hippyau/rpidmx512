@@ -20,50 +20,52 @@
  * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
  * THE SOFTWARE.
  */
-/**
- * PoC
- */
 
-#include <stdint.h>
 #include <algorithm>
+#include <cstring>
 
 #include "rgbpaneldmx.h"
 
-#include "debug.h"
+void RgbPanelDmx::Update(uint32_t port, const uint8_t* data, uint32_t length, bool publish) {
+    if (port >= kUniverses || data == nullptr || length < 3) {
+        return;
+    }
 
-using namespace rgbpanel;
+    constexpr uint32_t kBytes = kPixelsPerUniverse * 3;
+    const auto offset = port * kBytes;
+    const auto count = std::min({length, kBytes, kColumns * kRows * 3 - offset});
+    memcpy(pixels_ + offset, data, count - count % 3);
 
-RgbPanelDmx::RgbPanelDmx(uint32_t nColumns, uint32_t nRows, uint32_t nChain, Types tType): RgbPanel(nColumns, nRows, nChain, tType) {
-	m_nLastPortId = (m_nColumns * m_nRows) / 170;
-	m_nLastPortDataLength = 3 * ((m_nColumns * m_nRows) - (m_nLastPortId * 170));
+    if (publish && port == kUniverses - 1) {
+        Sync();
+    }
 }
 
-void RgbPanelDmx::Print() {
-	RgbPanel::Print();
-
-	printf(" Universes : 1 to %u-%u\n", 1 + m_nLastPortId, m_nLastPortDataLength);
+void RgbPanelDmx::Sync() {
+    // The refresh core swaps buffers asynchronously. Repaint the whole back
+    // buffer so unchanged universes survive successive swaps.
+    WaitForSwap();
+    const auto* rgb = pixels_;
+    for (uint32_t row = 0; row < kRows; ++row) {
+        for (uint32_t col = 0; col < kColumns; ++col) {
+            SetPixel(col, row, rgb[0], rgb[1], rgb[2]);
+            rgb += 3;
+        }
+    }
+    Show();
 }
 
-void RgbPanelDmx::SetData(uint8_t nPort, const uint8_t *pData, uint16_t nLength) {
-	if (nPort < m_nLastPortId) {
-		nLength = std::min(nLength, static_cast<uint16_t>(510));
-	} else {
-		nLength = std::min(nLength, static_cast<uint16_t>(m_nLastPortDataLength));
-	}
+void RgbPanelDmx::Blackout(bool blackout) {
+    if (blackout) {
+        WaitForSwap();
+        Cls();
+        Show();
+    } else {
+        Sync();
+    }
+}
 
-	uint32_t nIndex = 0;
-
-	for (uint32_t i = 0; i < nLength; i = i + 3) {
-
-		const uint32_t nPixelIndex = (nPort * 170U) + nIndex++;
-
-		const uint32_t nRow = nPixelIndex / m_nColumns;
-		const uint32_t nColumn = nPixelIndex - (nRow * m_nColumns);
-
-		SetPixel(nColumn, nRow, pData[i], pData[i + 1], pData[i + 2]);
-	}
-
-	if (nPort == m_nLastPortId) {
-		Show();
-	}
+void RgbPanelDmx::FullOn() {
+    memset(pixels_, 255, sizeof(pixels_));
+    Sync();
 }

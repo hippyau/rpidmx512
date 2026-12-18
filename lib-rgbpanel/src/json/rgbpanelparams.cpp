@@ -39,24 +39,24 @@ RgbPanelParams::RgbPanelParams() {
     ConfigStore::Instance().Copy(&store_rgbpanel, &ConfigurationStore::rgb_panel);
 }
 
-void RgbPanelParams::SetCols(const char* val, uint32_t len) {
-    store_rgbpanel.cols = static_cast<uint8_t>(rgbpanel::ValidateColumns(json::ParseValue<uint32_t>(val, len)));
+void RgbPanelParams::SetCols(std::string_view val) {
+    store_rgbpanel.cols = static_cast<uint8_t>(rgbpanel::ValidateColumns(json::ParseValue<uint32_t>(val)));
 }
 
-void RgbPanelParams::SetRows(const char* val, uint32_t len) {
-    store_rgbpanel.rows = static_cast<uint8_t>(rgbpanel::ValidateRows(json::ParseValue<uint32_t>(val, len)));
+void RgbPanelParams::SetRows(std::string_view val) {
+    store_rgbpanel.rows = static_cast<uint8_t>(rgbpanel::ValidateRows(json::ParseValue<uint32_t>(val)));
 }
 
-void RgbPanelParams::SetChain(const char* val, uint32_t len) {
-    store_rgbpanel.chain = json::ParseValue<uint8_t>(val, len);
+void RgbPanelParams::SetChain(std::string_view val) {
+    store_rgbpanel.chain = json::ParseValue<uint8_t>(val);
 }
 
-void RgbPanelParams::SetType(const char* val, [[maybe_unused]] uint32_t len) {
+void RgbPanelParams::SetType(std::string_view val) {
     store_rgbpanel.type = std::to_underlying(rgbpanel::GetType(val));
 }
 
-void RgbPanelParams::Store(const char* buffer, uint32_t buffer_size) {
-    ParseJsonWithTable(buffer, buffer_size, kRgbPanelKeys);
+void RgbPanelParams::Store(std::string_view buffer) {
+    ParseJsonWithTable(buffer, kRgbPanelKeys);
     ConfigStore::Instance().Store(&store_rgbpanel, &ConfigurationStore::rgb_panel);
 }
 

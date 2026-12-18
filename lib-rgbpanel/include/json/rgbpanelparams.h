@@ -26,6 +26,7 @@
 #ifndef JSON_RGBPANELPARAMS_H_
 #define JSON_RGBPANELPARAMS_H_
 
+#include <string_view>
 #include "configurationstore.h"
 #include "json/rgbpanelparamsconst.h"
 #include "json/json_key.h"
@@ -45,17 +46,17 @@ class RgbPanelParams : public JsonParamsBase<RgbPanelParams>
     RgbPanelParams& operator=(RgbPanelParams&&) = delete;
 
     void Load() { JsonParamsBase::Load(RgbPanelParamsConst::kFileName); }
-    void Store(const char* buffer, uint32_t buffer_size);
+    void Store(std::string_view buffer);
     void Set();
 
    protected:
     void Dump();
 
    private:
-    static void SetCols(const char* val, uint32_t len);
-    static void SetRows(const char* val, uint32_t len);
-    static void SetChain(const char* val, uint32_t len);
-    static void SetType(const char* val, uint32_t len);
+    static void SetCols(std::string_view val);
+    static void SetRows(std::string_view val);
+    static void SetChain(std::string_view val);
+    static void SetType(std::string_view val);
 
     static constexpr json::Key kRgbPanelKeys[] = {
 		MakeKey(SetCols, RgbPanelParamsConst::kCols),

@@ -26,7 +26,7 @@
 #include <cstdio>
 
 #include "rgbpanel.h"
-#include "../../lib-device/src/font_cp437.h"
+#include "font_cp437.h"
 
 RgbPanel::RgbPanel(uint32_t columns, uint32_t rows, uint32_t chain, rgbpanel::Types type)
     : columns_(columns),

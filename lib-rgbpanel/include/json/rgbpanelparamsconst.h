@@ -32,10 +32,10 @@ namespace json {
 struct RgbPanelParamsConst {
     static constexpr char kFileName[] = "rgbpanel.json";
 
-    static constexpr auto kCols = json::MakeSimpleKey("cols");
-    static constexpr auto kRows = json::MakeSimpleKey("rows");
-    static constexpr auto kChain = json::MakeSimpleKey("chain");
-    static constexpr auto kType = json::MakeSimpleKey("type");
+    static constexpr auto kCols = json::MakeKey("cols");
+    static constexpr auto kRows = json::MakeKey("rows");
+    static constexpr auto kChain = json::MakeKey("chain");
+    static constexpr auto kType = json::MakeKey("type");
 };
 } // namespace json
 

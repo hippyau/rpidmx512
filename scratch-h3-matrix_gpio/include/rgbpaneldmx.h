@@ -27,38 +27,40 @@
 #ifndef RGBPANELDMX_H_
 #define RGBPANELDMX_H_
 
-#include <stdint.h>
+#include <cstdint>
 
+#include "dmxnode.h"
 #include "rgbpanel.h"
-#include "rgbpanelconst.h"
 
-#include "lightset.h"
+class RgbPanelDmx final : public RgbPanel {
+   public:
+    static constexpr uint32_t kColumns = 64;
+    static constexpr uint32_t kRows = 32;
+    static constexpr uint32_t kPixelsPerUniverse = dmxnode::kUniverseSize / 3;
+    static constexpr uint32_t kUniverses = (kColumns * kRows + kPixelsPerUniverse - 1) / kPixelsPerUniverse;
 
-class RgbPanelDmx: public RgbPanel, public LightSet {
-public:
-	RgbPanelDmx(uint32_t nColumns, uint32_t nRows, uint32_t nChain = rgbpanel::defaults::CHAIN, rgbpanel::Types type = rgbpanel::defaults::TYPE);
+    RgbPanelDmx() : RgbPanel(kColumns, kRows) {}
 
-	void Start(__attribute__((unused)) uint8_t nPort = 0) {
-		RgbPanel::Start();
-	}
-	void Stop(__attribute__((unused)) uint8_t nPort = 0) {
-		RgbPanel::Stop();
-	}
+    using RgbPanel::Start;
+    using RgbPanel::Stop;
+    void Start(uint32_t) { RgbPanel::Start(); }
+    void Stop(uint32_t) {} // All ports share the same refresh core.
 
-	void SetData(uint8_t nPort, const uint8_t *pData, uint16_t nLength);
+    template <bool kDoUpdate>
+    void SetData(uint32_t port, const uint8_t* data, uint32_t length) {
+        Update(port, data, length, kDoUpdate);
+    }
 
-	uint32_t GetUniverses() const {
-		if (m_nLastPortId == 0) {
-			return 0;
-		}
-		return 1 + m_nLastPortId;
-	}
+    void Sync(uint32_t) {}
+    void Sync();
+    void Blackout(bool blackout);
+    void FullOn();
+    void SetOutputStyle(uint32_t, dmxnode::OutputStyle) {}
+    dmxnode::OutputStyle GetOutputStyle(uint32_t) const { return dmxnode::OutputStyle::kDelta; }
 
-	void Print();
-
-private:
-	uint32_t m_nLastPortId{0};
-	uint32_t m_nLastPortDataLength{0};
+   private:
+    void Update(uint32_t port, const uint8_t* data, uint32_t length, bool publish);
+    uint8_t pixels_[kColumns * kRows * 3]{};
 };
 
-#endif /* RGBPANELDMX_H_ */
+#endif // RGBPANELDMX_H_

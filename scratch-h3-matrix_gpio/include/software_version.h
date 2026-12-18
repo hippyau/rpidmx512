@@ -1,8 +1,8 @@
 /**
- * @file reboot.h
+ * @file software_version.h
  *
  */
-/* Copyright (C) 2020 by Arjan van Vught mailto:info@orangepi-dmx.nl
+/* Copyright (C) 2019-2025 by Arjan van Vught mailto:info@gd32-dmx.org
  *
  * Permission is hereby granted, free of charge, to any person obtaining a copy
  * of this software and associated documentation files (the "Software"), to deal
@@ -23,23 +23,9 @@
  * THE SOFTWARE.
  */
 
-#ifndef REBOOT_H_
-#define REBOOT_H_
+#ifndef SOFTWARE_VERSION_H_
+#define SOFTWARE_VERSION_H_
 
-#include "reboothandler.h"
+constexpr char kSoftwareVersion[] = "4.5";
 
-#include "e131bridge.h"
-
-class Reboot: public RebootHandler {
-public:
-	Reboot(void) {
-	}
-	~Reboot(void) {
-	}
-
-	void Run(void) {
-		E131Bridge::Get()->Stop();
-	}
-};
-
-#endif /* REBOOT_H_ */
+#endif /* SOFTWARE_VERSION_H_ */
