@@ -28,6 +28,7 @@
 #define RGBPANELDMX_H_
 
 #include <cstdint>
+#include <string_view>
 
 #include "configurationstore.h"
 #include "dmxnode.h"
@@ -55,6 +56,10 @@ class RgbPanelDmx final : public RgbPanel {
     void Sync(uint32_t) {}
     void Sync();
     void OnDataLoss(dmxnode::FailSafe mode);
+    void SetPattern(std::string_view name);
+    const char* GetPattern() const { return kNames[static_cast<unsigned>(pattern_)]; }
+    void RunPattern(uint32_t now);
+
     struct Calibration {
         uint8_t brightness{100};
         uint8_t gamma_tenths{10};
@@ -72,7 +77,14 @@ class RgbPanelDmx final : public RgbPanel {
 
    private:
     void Update(uint32_t port, const uint8_t* data, uint32_t length, bool publish);
-    enum class State { Waiting, Live, Hold, Blackout, White };
+    enum class State { Waiting, Live, Hold, Blackout };
+    enum class Pattern { Off, Bars, Grey, Ramps, Grid, Checker, Red, Green, Blue, Sweep, Count };
+    static constexpr const char* kNames[] = {"off", "bars", "grey", "ramps", "grid", "checker", "red", "green", "blue", "sweep"};
+    static_assert(sizeof(kNames) / sizeof(kNames[0]) == static_cast<unsigned>(Pattern::Count));
+    Pattern pattern_{Pattern::Off};
+    uint32_t last_step_{0};
+    unsigned column_{0};
+    void DrawPattern();
     void Render();
     static constexpr uint32_t kBytes = kColumns * kRows * 3;
     uint8_t pixels_[kBytes]{};

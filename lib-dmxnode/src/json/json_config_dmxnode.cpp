@@ -50,6 +50,7 @@ uint32_t GetDmxNode(char* buffer, uint32_t length) {
         doc[DmxNodeParamsConst::kPanelGreenGain.name] = static_cast<uint32_t>(calibration.gain[1]);
         doc[DmxNodeParamsConst::kPanelBlueGain.name] = static_cast<uint32_t>(calibration.gain[2]);
         doc["panel_preview"] = panel->IsPreview();
+        doc["panel_pattern"] = panel->GetPattern();
         doc["panel_state"] = panel->GetState();
         doc["panel_peak"] = static_cast<uint32_t>(panel->GetPeak());
         doc["failsafe_timeout_ms"] = static_cast<uint32_t>(e131::kNetworkDataLossTimeoutSeconds * 1000);

@@ -27,6 +27,25 @@ void RgbPanel::SetFrame(const uint8_t* rgb) {
 int main() {
     RgbPanelDmx panel;
     static_assert(panel.kUniverses == 13);
+    using namespace std::string_view_literals;
+    panel.SetPattern("ramps");
+    assert(frame[189] == 255 && frame[190] == 0 && frame[191] == 0);
+    assert(frame[8 * 192 + 190] == 255 && frame[16 * 192 + 191] == 255);
+    panel.SetPattern("grey");
+    assert(frame[0] == 0 && frame[96] == 129 && frame[191] == 255);
+    panel.SetPattern("grid");
+    assert(frame[0] == 255 && frame[2] == 0 && frame[195] == 0);
+    panel.SetPattern("checker");
+    assert(frame[0] == 255 && frame[3] == 0 && frame[192] == 0 && frame[195] == 255);
+    panel.SetPattern("sweep");
+    panel.RunPattern(100);
+    panel.RunPattern(125);
+    for (unsigned y = 0; y < 32; ++y) {
+        assert(frame[y * 192] == 0 && frame[y * 192 + 3] == 255);
+    }
+    panel.SetPattern("off");
+    assert(panel.GetPeak() == 0 && panel.GetState() == "waiting"sv);
+    shows = 0;
     std::array<uint8_t, 512> data{};
     for (unsigned port = 0; port < 13; ++port) {
         for (unsigned i = 0; i < data.size(); ++i) {
@@ -69,12 +88,12 @@ int main() {
     panel.SetCalibration(settings);
     assert(panel.GetCalibration().brightness == 5);
     panel.OnDataLoss(dmxnode::FailSafe::kOn);
-    for (auto value : frame) assert(value == 12);
+    assert(panel.GetState() == "blackout"sv);
     panel.Sync();
-    assert(panel.GetPeak() == 12);
+    assert(panel.GetPeak() == 0);
     settings.brightness = 100;
     panel.SetCalibration(settings);
-    for (auto value : frame) assert(value == 255);
+    assert(panel.GetPeak() == 0);
     panel.SetData<false>(12, partial, 3);
     panel.Sync();
     assert(frame == saved && std::string_view(panel.GetState()) == "live");
@@ -97,8 +116,35 @@ int main() {
     settings.brightness = 50;
     panel.SetCalibration(settings);
     assert(frame[0] == 32 && frame[1] == 16 && frame[2] == 0);
-    panel.OnDataLoss(dmxnode::FailSafe::kOn);
+    panel.SetPattern("bars");
     assert(frame[0] == 127 && frame[1] == 63 && frame[2] == 0);
+    panel.SetPattern("bad");
+    assert(panel.GetPattern() == "bars"sv);
+    panel.SetPattern("red");
+    assert(frame[0] == 127 && frame[1] == 0 && frame[2] == 0);
+    panel.SetPattern("green");
+    assert(frame[0] == 0 && frame[1] == 63 && frame[2] == 0);
+    panel.SetPattern("blue");
+    assert(panel.GetPeak() == 0);
+    panel.SetCalibration({});
+    assert(frame[2] == 255);
+    const auto pattern_shows = shows;
+    panel.SetData<false>(0, partial, 3);
+    panel.Sync();
+    assert(shows == pattern_shows && frame[2] == 255);
+    panel.SetPattern("off");
+    assert(frame[0] == 255 && frame[1] == 254 && frame[2] == 253);
+    panel.SetPattern("red");
+    panel.SetData<false>(0, grey, 3);
+    panel.Sync();
+    panel.OnDataLoss(dmxnode::FailSafe::kHold);
+    panel.SetPattern("off");
+    assert(frame[0] == 128 && panel.GetState() == "hold"sv);
+    panel.SetPattern("green");
+    panel.OnDataLoss(dmxnode::FailSafe::kOff);
+    assert(frame[1] == 255);
+    panel.SetPattern("off");
+    assert(panel.GetPeak() == 0);
     panel.OnDataLoss(dmxnode::FailSafe::kOff);
     panel.SetCalibration({});
     assert(panel.GetPeak() == 0);

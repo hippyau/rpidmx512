@@ -48,19 +48,19 @@ void RgbPanelDmx::Sync() {
     pending_ = false;
     memcpy(last_, pixels_, kBytes);
     state_ = State::Live;
-    Render();
+    if (pattern_ == Pattern::Off) Render();
 }
 
 void RgbPanelDmx::OnDataLoss(dmxnode::FailSafe mode) {
-    // Discard any incomplete frame. Never merge failsafe white into live RGB.
+    // Discard any incomplete frame.
     pending_ = false;
     memcpy(pixels_, last_, kBytes);
     if (mode == dmxnode::FailSafe::kHold) {
         state_ = State::Hold;
         return;
     }
-    state_ = mode == dmxnode::FailSafe::kOn ? State::White : State::Blackout;
-    Render();
+    state_ = State::Blackout;
+    if (pattern_ == Pattern::Off) Render();
 }
 
 namespace {
@@ -98,20 +98,78 @@ void RgbPanelDmx::SetCalibration(const common::store::RgbPanel& settings, bool p
             lut_[c][x] = static_cast<uint8_t>(curve[x] * next.gain[c] * next.brightness / 10000);
         }
     }
-    if (state_ != State::Waiting) Render();
+    if (state_ != State::Waiting || pattern_ != Pattern::Off) Render();
+}
+
+void RgbPanelDmx::SetPattern(std::string_view name) {
+    for (unsigned i = 0; i < static_cast<unsigned>(Pattern::Count); ++i) {
+        if (name != kNames[i]) continue;
+        const auto pattern = static_cast<Pattern>(i);
+        if (pattern == pattern_) return;
+        pattern_ = pattern;
+        column_ = 0;
+        last_step_ = 0;
+        Render();
+        return;
+    }
+}
+
+void RgbPanelDmx::RunPattern(uint32_t now) {
+    if (pattern_ != Pattern::Sweep) return;
+    if (last_step_ == 0) last_step_ = now;
+    const auto steps = (now - last_step_) / 25; // One column per frame at 40 fps.
+    if (!steps) return;
+    last_step_ += steps * 25;
+    column_ = (column_ + steps) % kColumns;
+    Render();
+}
+
+// Draw directly into the display buffer. Keep incoming and held RGB untouched.
+void RgbPanelDmx::DrawPattern() {
+    auto* dest = output_;
+    for (unsigned y = 0; y < kRows; ++y) {
+        for (unsigned x = 0; x < kColumns; ++x) {
+            unsigned mask = 7; // RGB bits, from most to least significant
+            uint8_t level = 255;
+            switch (pattern_) {
+                case Pattern::Bars: mask = 7 - x / 8; break;
+                case Pattern::Ramps:
+                    mask = y < 24 ? 4U >> (y / 8) : 7;
+                    [[fallthrough]];
+                case Pattern::Grey: level = static_cast<uint8_t>(x * 255 / (kColumns - 1)); break;
+                case Pattern::Grid:
+                    if (x == 0 || x == kColumns - 1 || y == 0 || y == kRows - 1) mask = 6;
+                    else mask = (x % 8 == 0 || y % 8 == 0) ? 3 : 0;
+                    break;
+                case Pattern::Checker: mask = ((x ^ y) & 1) ? 0 : 7; break;
+                case Pattern::Red: mask = 4; break;
+                case Pattern::Green: mask = 2; break;
+                case Pattern::Blue: mask = 1; break;
+                case Pattern::Sweep: mask = x == column_ ? 7 : 0; break;
+                default: mask = 0; break;
+            }
+            *dest++ = (mask & 4) ? level : 0;
+            *dest++ = (mask & 2) ? level : 0;
+            *dest++ = (mask & 1) ? level : 0;
+        }
+    }
 }
 
 void RgbPanelDmx::Render() {
-    if (state_ == State::Blackout) {
+    const uint8_t* source = last_;
+    if (pattern_ != Pattern::Off) {
+        DrawPattern();
+        source = output_;
+    } else if (state_ == State::Blackout || state_ == State::Waiting) {
         memset(output_, 0, kBytes);
-    } else if (linear_full_) {
-        if (state_ == State::White) memset(output_, 255, kBytes);
-        else memcpy(output_, last_, kBytes);
+        source = output_;
+    }
+    if (linear_full_) {
+        if (source != output_) memcpy(output_, source, kBytes);
     } else {
-        const bool white = state_ == State::White;
         for (uint32_t i = 0; i < kBytes; i += 3) {
             for (unsigned c = 0; c < 3; ++c) {
-                output_[i + c] = lut_[c][white ? 255 : last_[i + c]];
+                output_[i + c] = lut_[c][source[i + c]];
             }
         }
     }
@@ -125,7 +183,6 @@ const char* RgbPanelDmx::GetState() const {
         case State::Live: return "live";
         case State::Hold: return "hold";
         case State::Blackout: return "blackout";
-        case State::White: return "white";
     }
     return "unknown";
 }

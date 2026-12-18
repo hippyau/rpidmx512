@@ -84,6 +84,14 @@ void ParsePanel(std::string_view buffer) {
 } // namespace
 
 namespace action {
+void SetPanelPattern(const char* buffer, uint32_t size) {
+    static constexpr auto key = MakeKey("panel_pattern");
+    static constexpr Key keys[] = {MakeKey([](std::string_view name) {
+        if (auto* panel = DmxNodeNodeType::Get()->GetOutput()) panel->SetPattern(name);
+    }, key)};
+    ParseJsonWithTable({buffer, size}, keys);
+}
+
 void PreviewPanel(const char* buffer, uint32_t size) {
     ParsePanel({buffer, size});
     if (auto* panel = DmxNodeNodeType::Get()->GetOutput()) {
@@ -95,7 +103,7 @@ void PreviewPanel(const char* buffer, uint32_t size) {
 
 void DmxNodeParams::SetFailsafe(std::string_view value) {
 #ifdef OUTPUT_DMX_RGBPANEL
-    if (value != dmxnode::failsafe::kHold && value != dmxnode::failsafe::kOff && value != dmxnode::failsafe::kOn) return;
+    if (value != dmxnode::failsafe::kHold && value != dmxnode::failsafe::kOff) return;
 #endif
     store_dmxnode.fail_safe = std::to_underlying(dmxnode::GetFailsafe(value));
 }
@@ -169,7 +177,9 @@ void DmxNodeParams::Set() {
     dmx_node->SetLongName(reinterpret_cast<char*>(store_dmxnode.node_name));
     auto failsafe = static_cast<dmxnode::FailSafe>(store_dmxnode.fail_safe);
 #ifdef OUTPUT_DMX_RGBPANEL
-    if (failsafe != dmxnode::FailSafe::kOn && failsafe != dmxnode::FailSafe::kOff) {
+    // Treat the former full-on setting as blackout on upgrade.
+    if (failsafe == dmxnode::FailSafe::kOn) failsafe = dmxnode::FailSafe::kOff;
+    if (failsafe != dmxnode::FailSafe::kOff) {
         failsafe = dmxnode::FailSafe::kHold;
     }
     // The output is attached after the node loads its initial configuration.

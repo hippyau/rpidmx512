@@ -53,11 +53,26 @@ window.dmxnode = {
             nodeName.maxLength = 63;
             const mode = form.querySelector('[data-key="failsafe"]');
             mode.replaceChildren(new Option("Hold last frame", "hold"),
-                                 new Option("Blackout", "off"),
-                                 new Option("White at panel brightness", "on"));
+                                 new Option("Blackout", "off"));
             mode.parentElement.insertAdjacentHTML("afterend", `
                 <div class="row"><label>Signal loss</label>
                     <span>After ${json.failsafe_timeout_ms / 1000} s without data or on stream termination</span>
+                </div>
+                <div class="row">
+                    <label for="panel_pattern">Test pattern</label>
+                    <select id="panel_pattern">
+                        <option value="off">Off · sACN</option>
+                        <option value="bars">Colour bars</option>
+                        <option value="grey">Greyscale ramp</option>
+                        <option value="ramps">RGB + grey ramps</option>
+                        <option value="grid">8-pixel grid</option>
+                        <option value="checker">Checkerboard</option>
+                        <option value="red">Red</option>
+                        <option value="green">Green</option>
+                        <option value="blue">Blue</option>
+                        <option value="sweep">Moving line</option>
+                    </select>
+                    <button type="button" class="resume">Return to sACN</button>
                 </div>
                 <h3>Live calibration</h3>
                 <div class="calibration"></div>
@@ -109,10 +124,28 @@ window.dmxnode = {
             });
 
             const values = () => Object.fromEntries(sliders.map(({key, slider}) => [key, slider.valueAsNumber]));
+            const pattern = form.querySelector("#panel_pattern");
+            const resume = form.querySelector(".resume");
+            const output = form.querySelector("output");
             const showState = data => {
-                form.querySelector("output").textContent = data
-                    ? data.panel_state + " (peak " + data.panel_peak + "/255)" : "Unavailable";
+                if (!data) {
+                    output.textContent = "Unavailable";
+                    return;
+                }
+                pattern.value = data.panel_pattern;
+                const source = pattern.value === "off" ? data.panel_state : "Test · sACN " + data.panel_state;
+                output.textContent = source + " (peak " + data.panel_peak + "/255)";
             };
+            async function selectPattern(name) {
+                pattern.disabled = resume.disabled = true;
+                const ok = await postJSON("action/pattern", {panel_pattern: name});
+                const data = await getJSON(path);
+                showState(data);
+                if (!ok || !data || data.panel_pattern !== name) output.textContent = "Pattern unconfirmed · Refresh";
+                pattern.disabled = resume.disabled = false;
+            }
+            pattern.onchange = () => selectPattern(pattern.value);
+            resume.onclick = () => selectPattern("off");
             const showSaved = data => {
                 status.textContent = data.panel_preview ? "Live preview · Save to keep changes" : "Using saved calibration";
             };

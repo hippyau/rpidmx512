@@ -205,7 +205,7 @@ when calibrating gamma and use the receiver brightness to limit the output.
 
 Gamma above 1.0 darkens midtones. Each channel passes through the gamma
 curve before gain and brightness are applied. The firmware keeps the original
-RGB frame so edits also work in Hold. White failsafe respects all three gains.
+RGB frame so edits also work in Hold.
 Send partial JSON updates to `/json/config/dmxnode`, for example
 `{"panel_gamma_tenths":18,"panel_green_gain":90}`. Invalid fields are ignored.
 
@@ -221,14 +221,28 @@ the separate text display. The panel geometry stays fixed at 64×32.
 | --- | --- |
 | Hold last frame | Keep the last published frame |
 | Blackout | Turn off every pixel |
-| White at panel brightness | Show solid white at the brightness limit |
 
-The panel starts blank. Failsafe applies after 2.5 seconds without accepted
+Older saved full-on settings now select Blackout. The panel starts blank. Failsafe applies after 2.5 seconds without accepted
 RGB data, or immediately on stream termination. The timer covers the panel
 as a whole. Losing a single universe while others continue does not trigger
 it. Sync packets alone cannot keep the stream alive. The next published
 frame resumes normal output. The merge timeout setting applies to multiple
 sources and is separate from this timer.
+
+### Built-in test patterns
+
+Choose **Test pattern** in **DMX Node** to override the display immediately,
+even without a sender. Colour bars, greyscale and RGB ramps, an 8-pixel grid,
+a one-pixel checkerboard, solid red, green and blue, and a 40 fps moving line
+use the same live calibration as video. The source and its failsafe continue
+in the background. **Return to sACN** displays the latest published frame
+or the current failsafe output. Patterns stay active until switched off or
+rebooted. Saving calibration never saves the pattern.
+
+POST `{"panel_pattern":"bars"}` to `/json/action/pattern`. Valid names are
+`off`, `bars`, `grey`, `ramps`, `grid`, `checker`, `red`, `green`, `blue` and
+`sweep`. GET `/json/config/dmxnode` reports `panel_pattern` separately from
+the underlying sACN state.
 
 Use **Refresh** under **Panel output** to see the state and highest channel
 value sent to the panel driver. These are also returned by
@@ -238,5 +252,5 @@ send black before terminating, so Hold will keep black in that case.
 
 For a live test, stop other senders, select Hold and use universes 1–13.
 Run `python3 -B tests/failsafe.py --target 192.168.1.142`. It temporarily sets
-brightness to 5%, tests calibration, all three modes and recovery, then clears
+brightness to 5%, tests calibration, both failsafe modes and recovery, then clears
 the panel and restores Hold and the previous calibration.

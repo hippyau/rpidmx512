@@ -64,6 +64,7 @@ uint32_t Directory(char*, uint32_t);
 
 namespace action {
 #ifdef OUTPUT_DMX_RGBPANEL
+void SetPanelPattern(const char*, uint32_t);
 void PreviewPanel(const char*, uint32_t);
 #endif
 void Set(const char*, uint32_t);
@@ -207,6 +208,7 @@ constexpr Info kFileInfos[] = {
 #endif // NODE_SHOWFILE
     // Action
 #ifdef OUTPUT_DMX_RGBPANEL
+    ENTRY(nullptr, action::SetPanelPattern, nullptr, "action/pattern", nullptr, nullptr),
     ENTRY(nullptr, action::PreviewPanel, nullptr, "action/panel", nullptr, nullptr),
 #endif
     ENTRY(nullptr, action::Set, nullptr, "action", nullptr, nullptr),

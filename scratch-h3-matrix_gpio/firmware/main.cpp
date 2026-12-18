@@ -62,6 +62,7 @@ int main() {
         network::Run();
         node.Run();
         const auto now = timing::Millis();
+        matrix.RunPattern(now);
         if (now - last_report >= 1000) {
             const auto updates = matrix.GetUpdatesCounter();
             const auto shows = matrix.GetShowCounter();

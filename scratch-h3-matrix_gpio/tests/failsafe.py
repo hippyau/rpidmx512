@@ -35,6 +35,8 @@ def run(target):
     if api("e131") != {"start_universe": 1, "universe_count": 13}:
         raise RuntimeError("This test needs the default panel range 1 through 13")
     original = api()
+    if original["panel_pattern"] != "off":
+        raise RuntimeError("Return to sACN before this test")
     if original["panel_state"] == "live" or original["failsafe"] != "hold":
         raise RuntimeError("Stop other senders and select Hold before this test")
     neutral = dict(panel_brightness=5, panel_gamma_tenths=10,
@@ -69,7 +71,9 @@ def run(target):
             check(panel_gamma_tenths=20, panel_red_gain=0)
             api(**neutral)
             check(**neutral, panel_peak=6)
-            for mode, state, peak in [("hold", "hold", 8), ("off", "blackout", 0), ("on", "white", 12)]:
+            api(failsafe="on")
+            check(failsafe="hold")
+            for mode, state, peak in [("hold", "hold", 8), ("off", "blackout", 0)]:
                 api(failsafe=mode)
                 check(failsafe=mode, panel_brightness=5)
                 frame(160)
