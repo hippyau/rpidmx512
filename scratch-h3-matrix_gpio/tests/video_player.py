@@ -4,15 +4,15 @@ import sys
 from ipaddress import IPv4Address
 from pathlib import Path
 
-from PyQt5.QtCore import Qt, QSize, QTimer, QRect, QStandardPaths
-from PyQt5.QtGui import QColor, QFont, QIcon, QImage, QPainter, QPixmap, QKeySequence
+from PyQt5.QtCore import Qt, QSize, QTimer, QRect, QStandardPaths, pyqtSignal
+from PyQt5.QtGui import QColor, QFont, QIcon, QImage, QPainter, QPixmap, QKeySequence, QPen, QRegion, QTransform
 from PyQt5.QtWidgets import (
     QApplication, QAbstractItemView, QCheckBox, QComboBox, QFileDialog, QFrame, QHBoxLayout,
     QLabel, QLineEdit, QListWidget, QListWidgetItem, QPushButton, QShortcut, QSlider,
     QSpinBox, QSplitter, QStyle, QStyledItemDelegate, QVBoxLayout, QWidget,
 )
 
-from player_engine import MODES, Playback, SIZE
+from player_engine import MODES, NO_CROP, Playback, SIZE
 
 GREEN = "#64e1bb"
 WHITE = "#ecf1f6"
@@ -96,22 +96,96 @@ def clock(seconds):
     return f"{minutes // 60}:{minutes % 60:02}:{seconds:02}" if minutes >= 60 else f"{minutes:02}:{seconds:02}"
 
 
+class CropView(QWidget):
+    """Select a new region, or drag inside the current selection to move it."""
+    changed = pyqtSignal(tuple)
+
+    def __init__(self, engine):
+        super().__init__()
+        self.engine = engine
+        self.setMinimumSize(170, 140)
+        self.setCursor(Qt.CrossCursor)
+        self.drag = None
+        self.bounds = QRect()
+        self.setToolTip("Drag to crop. Drag inside the crop to move it. Double-click to reset.")
+
+    def paintEvent(self, event):
+        p = QPainter(self)
+        p.fillRect(self.rect(), QColor("#070a0e"))
+        source = self.engine.source
+        if not source:
+            self.bounds = QRect()
+            p.setPen(QColor(DIM))
+            p.drawText(self.rect(), Qt.AlignCenter, "Play a video to crop")
+            return
+        image, ratio = source
+        aspect = image.width * ratio / image.height
+        w = min(self.width(), round(self.height() * aspect))
+        h = round(w / aspect)
+        r = self.bounds = QRect((self.width()-w)//2, (self.height()-h)//2, w, h)
+        rgb = image.tobytes()
+        p.drawImage(r, QImage(rgb, image.width, image.height, image.width * 3, QImage.Format_RGB888))
+        left, top, right, bottom = self.engine.crop
+        box = r.adjusted(round(left*w/100), round(top*h/100), -round(right*w/100), -round(bottom*h/100))
+        p.setClipRegion(QRegion(r).subtracted(QRegion(box)))
+        p.fillRect(r, QColor(0, 0, 0, 165))
+        p.setClipping(False)
+        p.setPen(QPen(QColor(GREEN), 2))
+        p.drawRect(box.adjusted(1, 1, -1, -1))
+
+    def point(self, event):
+        r = self.bounds
+        return tuple(max(0, min(100, round(100 * d / n))) for d, n in
+                     ((event.x()-r.x(), r.width()), (event.y()-r.y(), r.height())))
+
+    def mousePressEvent(self, event):
+        if event.button() != Qt.LeftButton or not self.bounds.contains(event.pos()):
+            return
+        x, y = self.point(event)
+        crop = self.engine.crop
+        l, t, r, b = crop
+        move = crop != NO_CROP and l < x < 100-r and t < y < 100-b
+        self.drag = x, y, crop, move
+
+    def mouseMoveEvent(self, event):
+        if not self.drag or self.bounds.isEmpty():
+            return
+        x, y = self.point(event)
+        x0, y0, (l, t, r, b), move = self.drag
+        if move:
+            dx, dy = max(-l, min(r, x-x0)), max(-t, min(b, y-y0))
+            self.changed.emit((l+dx, t+dy, r-dx, b-dy))
+        elif abs(x-x0) >= 5 and abs(y-y0) >= 5:
+            self.changed.emit((min(x, x0), min(y, y0), 100-max(x, x0), 100-max(y, y0)))
+
+    def mouseReleaseEvent(self, event):
+        self.mouseMoveEvent(event)
+        self.drag = None
+
+    def mouseDoubleClickEvent(self, event):
+        self.drag = None
+        self.changed.emit(NO_CROP)
+
+
 class Preview(QWidget):
     def __init__(self):
         super().__init__()
-        self.setMinimumSize(384, 192)
+        self.setMinimumSize(150, 192)
+        self.rotation = 0
         self.frame = None
         self.prompt = "Drop videos here or add files"
 
     def paintEvent(self, event):
         painter = QPainter(self)
         painter.fillRect(self.rect(), QColor("#070a0e"))
-        w, h = SIZE
+        w, h = SIZE[::-1] if self.rotation else SIZE
         scale = min(self.width() / w, self.height() / h)
         width, height = round(w * scale), round(h * scale)
         r = QRect((self.width()-width)//2, (self.height()-height)//2, width, height)
         if self.frame:
-            image = QImage(self.frame, w, h, w * 3, QImage.Format_RGB888)
+            image = QImage(self.frame, *SIZE, SIZE[0] * 3, QImage.Format_RGB888)
+            if self.rotation:
+                image = image.transformed(QTransform().rotate(self.rotation))
             painter.drawImage(r, image)
         else:
             painter.setPen(QColor("#233039"))
@@ -119,7 +193,7 @@ class Preview(QWidget):
                 for x in range(w):
                     painter.drawPoint(round(r.x()+(x+.5)*scale), round(r.y()+(y+.5)*scale))
             painter.setPen(QColor(DIM))
-            painter.drawText(r, Qt.AlignCenter, self.prompt)
+            painter.drawText(self.rect(), Qt.AlignCenter | Qt.TextWordWrap, self.prompt)
 
 
 class TrackDelegate(QStyledItemDelegate):
@@ -151,7 +225,7 @@ class Player(QWidget):
     def __init__(self):
         super().__init__()
         self.setWindowTitle("HUB75  ·  Video player")
-        self.resize(1040, 650)
+        self.resize(1080, 730)
         self.setAcceptDrops(True)
         self.engine = Playback()
         self.engine.ended.connect(self.advance)
@@ -190,8 +264,33 @@ class Player(QWidget):
         left = QVBoxLayout(stage)
         left.setContentsMargins(0, 0, 16, 0)
         left.setSpacing(12)
+        views = QHBoxLayout()
+        left.addLayout(views, 1)
+        self.crop_view = CropView(self.engine)
+        self.crop_view.changed.connect(self.set_crop)
+        self.crop_view.hide()
+        views.addWidget(self.crop_view, 3)
         self.preview = Preview()
-        left.addWidget(self.preview, 1)
+        views.addWidget(self.preview, 2)
+        self.crop_controls = QWidget()
+        edges = QHBoxLayout(self.crop_controls)
+        edges.setContentsMargins(0, 0, 0, 0)
+        edges.setSpacing(6)
+        self.edges = []
+        for name in ("Left", "Top", "Right", "Bottom"):
+            field = QSpinBox()
+            field.setAccessibleName(name + " crop")
+            field.setRange(0, 95)
+            field.setSuffix("%")
+            field.setFixedWidth(70)
+            field.valueChanged.connect(self.framing)
+            self.edges.append(field)
+            edges.addWidget(label(name, "dim"))
+            edges.addWidget(field)
+        edges.addStretch()
+        edges.addWidget(button(None, "Remove all cropping", lambda: self.set_crop(NO_CROP), "Reset"))
+        left.addWidget(self.crop_controls)
+        self.crop_controls.hide()
         info = row(left)
         self.title = label("No video selected", "heading")
         self.title.setMinimumWidth(0)
@@ -247,7 +346,18 @@ class Player(QWidget):
         levels.addWidget(self.scale)
         self.aspect.currentTextChanged.connect(self.framing)
         self.scale.valueChanged.connect(self.framing)
-        levels.addSpacing(6)
+        levels.addStretch()
+        levels.addWidget(label("Panel", "dim"))
+        self.orientation = QComboBox()
+        for text, degrees in (("Landscape", 0), ("Portrait CW", 90), ("Portrait CCW", -90)):
+            self.orientation.addItem(text, degrees)
+        self.orientation.setToolTip("Direction the physical panel is turned from landscape")
+        self.orientation.currentIndexChanged.connect(self.framing)
+        levels.addWidget(self.orientation)
+        self.crop_button = button(None, "Show or hide the source crop editor", self.edit_crop, "Crop")
+        self.crop_button.setCheckable(True)
+        levels.addWidget(self.crop_button)
+        levels = row(left, 12)
         levels.addWidget(label("Panel level", "dim"))
         self.level = slider(100, 35)
         self.level.setToolTip("Scale outgoing RGB values before the receiver brightness limit")
@@ -388,10 +498,29 @@ class Player(QWidget):
         self.percent.setText(f"{self.volume.value()}%")
         self.mute.setIcon(icon("mute" if self.mute.isChecked() else "volume"))
 
+    def edit_crop(self, visible):
+        self.crop_view.setVisible(visible)
+        self.crop_controls.setVisible(visible)
+
+    def set_crop(self, crop):
+        for field, value in zip(self.edges, crop):
+            field.blockSignals(True)
+            field.setMaximum(95)
+            field.setValue(value)
+            field.blockSignals(False)
+        self.framing()
+
     def framing(self):
         mode = self.aspect.currentText()
         self.scale.setVisible(mode == "Scale")
-        self.engine.set_framing(mode, self.scale.value())
+        crop = tuple(field.value() for field in self.edges)
+        for i, field in enumerate(self.edges):
+            field.setMaximum(95 - crop[(i + 2) % 4])
+        self.crop_button.setText("Crop •" if crop != NO_CROP else "Crop")
+        self.preview.rotation = self.orientation.currentData()
+        self.engine.set_framing(mode, self.scale.value(), crop, self.preview.rotation)
+        self.preview.update()
+        self.refresh()
 
     def brightness(self):
         self.engine.output.brightness(self.level.value())
@@ -464,6 +593,8 @@ class Player(QWidget):
             self.seek_to()
 
     def update_preview(self):
+        if self.crop_view.isVisible():
+            self.crop_view.update()
         out = self.engine.output
         if self.preview.frame is not out.frame:
             self.preview.frame = out.frame
@@ -479,15 +610,16 @@ class Player(QWidget):
             self.seek.setValue(round(self.seek.maximum()*pos/self.duration) if self.duration else 0)
         self.elapsed.setText(clock(pos))
         self.total.setText(clock(self.duration))
+        dimensions = "32 × 64" if self.preview.rotation else "64 × 32"
         if self.current:
             name = Path(self.current.text()).name
             self.title.setText(self.title.fontMetrics().elidedText(name, Qt.ElideMiddle, self.title.width()))
-            self.details.setText(f"64 × 32    {self.engine.fps:g} fps")
+            self.details.setText(f"{dimensions}    {self.engine.fps:g} fps")
             state = "Paused" if self.engine.paused else "Playing"
             dest = f"sACN   ·   Universes {self.first.value()}–{self.first.value()+12}" if out.target else "Local preview"
             self.status.setText(out.error or f"{state}    /    {dest}")
         else:
-            self.details.setText("64 × 32")
+            self.details.setText(dimensions)
 
     def closeEvent(self, event):
         self.tick.stop()

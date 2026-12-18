@@ -19,7 +19,8 @@ BLACK = bytes(SIZE[0] * SIZE[1] * 3)
 
 
 # Keep a small uncropped frame so changing the fit works even while paused.
-SOURCE = (128, 64)
+SOURCE = (256, 128)
+NO_CROP = (0, 0, 0, 0)  # Percent removed at left, top, right and bottom.
 MODES = ("Default", "H fit", "V fit", "Scale")
 
 
@@ -41,9 +42,17 @@ def check_video_buffer(pad, info):
     return Gst.PadProbeReturn.OK
 
 
-def render_frame(image, ratio, mode, scale):
-    """ratio is the source display aspect divided by the panel aspect."""
-    w, h = SIZE
+def render_frame(image, ratio, mode, scale, crop=NO_CROP, rotation=0):
+    """Crop first, fit in viewer coordinates, then undo the panel's physical rotation."""
+    left, top, right, bottom = crop
+    width, height = SIZE[::-1] if rotation else SIZE
+    # GStreamer's pixel aspect describes the uncropped 2:1 intermediate.
+    if crop != NO_CROP:
+        # Exclude the trimmed pixels from the resampling filter at each edge.
+        image = image.crop((round(image.width * left / 100), round(image.height * top / 100),
+                            round(image.width * (100 - right) / 100), round(image.height * (100 - bottom) / 100)))
+    ratio *= image.width * height / (image.height * width)
+    w, h = width, height
     if mode == "Default":
         mode = "H fit" if ratio <= 1 else "V fit"
     if mode == "H fit":
@@ -55,16 +64,16 @@ def render_frame(image, ratio, mode, scale):
         h *= scale / 100
 
     # Crop before resizing to bound the work even for extreme aspect ratios.
-    width, height = SIZE
     x = max(0, (1 - width / w) * image.width / 2)
     y = max(0, (1 - height / h) * image.height / 2)
     size = (max(1, min(width, round(w))), max(1, min(height, round(h))))
-    scaled = image.resize(size, Image.Resampling.BILINEAR,
-                          box=(x, y, image.width - x, image.height - y))
-    if size == SIZE:
-        return scaled.tobytes()
-    frame = Image.new("RGB", SIZE)
-    frame.paste(scaled, ((width - size[0]) // 2, (height - size[1]) // 2))
+    frame = image.resize(size, Image.Resampling.BILINEAR, box=(x, y, image.width - x, image.height - y))
+    if size != (width, height):
+        canvas = Image.new("RGB", (width, height))
+        canvas.paste(frame, ((width - size[0]) // 2, (height - size[1]) // 2))
+        frame = canvas
+    if rotation:
+        frame = frame.transpose(Image.Transpose.ROTATE_90 if rotation == 90 else Image.Transpose.ROTATE_270)
     return frame.tobytes()
 
 
@@ -150,6 +159,8 @@ class Playback(QObject):
         self.source = None
         self.mode = "H fit"
         self.scale = 100
+        self.crop = NO_CROP
+        self.rotation = 0
         self.pipeline = None
         self.paused = False
         self.volume = 0.5
@@ -204,14 +215,15 @@ class Playback(QObject):
             self.render()
         return Gst.FlowReturn.OK
 
-    def set_framing(self, mode, scale):
+    def set_framing(self, mode, scale, crop=NO_CROP, rotation=0):
         with self.render_lock:
             self.mode, self.scale = mode, scale
+            self.crop, self.rotation = crop, rotation
             if self.source:
                 self.render()
 
     def render(self):
-        self.output.update(render_frame(*self.source, self.mode, self.scale))
+        self.output.update(render_frame(*self.source, self.mode, self.scale, self.crop, self.rotation))
         self.frame_ready.emit()
 
     def poll(self):

@@ -135,16 +135,26 @@ The queue and controls reset when the window closes.
 - Match **Receiver** and **Start universe** to the board. Turn off **Send
   to panel** for local playback or to edit the destination while playing.
   **Panel level** scales transmitted RGB values only. The preview shows
-  the same 64×32 framing as the panel before brightness adjustment.
-- Change **Aspect** during playback or pause. The setting applies to the
-  entire queue. Each session starts with **H fit**.
+  the panel as viewed from the front before brightness adjustment.
+- Choose **Landscape** (64×32), **Portrait CW** or **Portrait CCW** (32×64)
+  under **Panel**. Choose the direction you turned the physical panel as
+  viewed from the front. The player rotates the transmitted pixels to match
+  the existing 64×32 wiring and 13 universes.
+- Click **Crop** to show the original video next to the output. Drag a
+  rectangle to select the area to keep. Drag inside it to move it, or
+  adjust the percentage trimmed from each edge. Close the editor with
+  **Crop** to keep the selection. Double-click the source or use **Reset**
+  to remove the crop.
+- Cropping happens before **Aspect** and zoom. Changes apply immediately
+  during playback or pause and carry across the queue. Each session starts
+  in landscape with **H fit** and no cropping.
 
 | Aspect | Framing |
 | --- | --- |
 | Default | Preserve proportions and center-crop to fill the panel |
-| H fit | Match all 64 columns, cropping or padding vertically |
-| V fit | Match all 32 rows, cropping or padding horizontally |
-| Scale | Stretch to 64×32 at 100% and zoom around the center from 25% to 300% |
+| H fit | Match the displayed width, cropping or padding vertically |
+| V fit | Match the displayed height, cropping or padding horizontally |
+| Scale | Stretch to the selected orientation at 100% and zoom around the center from 25% to 300% |
 
 - Pause keeps the last frame alive. Stop, disconnect and exit send black
   followed by stream termination, so the configured failsafe takes effect.

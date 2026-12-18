@@ -9,6 +9,7 @@ import time
 import unittest
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+from PyQt5.QtCore import Qt, QPoint
 from PyQt5.QtTest import QTest
 from video_player import QApplication, Player
 from PIL import Image
@@ -66,9 +67,32 @@ class FramingTest(unittest.TestCase):
 
     def test_zoom_crops_edges(self):
         image = Image.new("RGB", SOURCE, "red")
-        image.paste("black", (32, 16, 96, 48))
+        w, h = SOURCE
+        image.paste("black", (w//4, h//4, 3*w//4, 3*h//4))
         self.assertNotEqual(render_frame(image, 1, "Scale", 100), BLACK)
         self.assertEqual(render_frame(image, 1, "Scale", 300), BLACK)
+
+    def test_crop_before_fit(self):
+        image = Image.new("RGB", SOURCE, "red")
+        image.paste("blue", (0, 0, SOURCE[0] // 2, SOURCE[1]))
+        frame = render_frame(image, 1, "V fit", 100, (50, 0, 0, 0))
+        output = Image.frombytes("RGB", (64, 32), frame)
+        self.assertEqual(output.getbbox(), (16, 0, 48, 32))
+        self.assertEqual(output.getpixel((16, 0)), (255, 0, 0))
+
+    def test_portrait_wire_mapping(self):
+        image = Image.new("RGB", SOURCE, "red")
+        image.paste("blue", (0, SOURCE[1] // 2, SOURCE[0], SOURCE[1]))
+        for rotation, left in ((90, (255, 0, 0)), (-90, (0, 0, 255))):
+            frame = render_frame(image, 1, "Scale", 100, rotation=rotation)
+            wire = Image.frombytes("RGB", (64, 32), frame)
+            self.assertEqual(wire.getpixel((0, 0)), left)
+            upright = wire.rotate(-rotation, expand=True)
+            self.assertEqual(upright.size, (32, 64))
+            self.assertEqual(upright.getpixel((0, 0)), (255, 0, 0))
+            self.assertEqual(upright.getpixel((31, 63)), (0, 0, 255))
+            fit = render_frame(image, 1, "H fit", 100, rotation=rotation)
+            self.assertEqual(Image.frombytes("RGB", (64, 32), fit).getbbox(), (24, 0, 40, 32))
 
 
 class OutputTest(unittest.TestCase):
@@ -130,6 +154,22 @@ class PlayerTest(unittest.TestCase):
             w.aspect.setCurrentText("Scale")
             w.scale.setValue(50)
             self.assertEqual(w.preview.frame[:8*64*3], bytes(8*64*3))
+            self.assertTrue(w.engine.paused)
+            w.show()
+            w.crop_button.click()
+            self.wait_for(lambda: not w.crop_view.bounds.isEmpty())
+            r = w.crop_view.bounds
+            QTest.mousePress(w.crop_view, Qt.LeftButton, pos=r.topLeft()+QPoint(10, 10))
+            QTest.mouseRelease(w.crop_view, Qt.LeftButton, pos=r.center())
+            self.assertAlmostEqual(w.engine.crop[2], 50, delta=1)
+            w.edges[0].setValue(95)
+            self.assertEqual(w.engine.crop[0]+w.engine.crop[2], 95)
+            w.orientation.setCurrentIndex(1)
+            self.assertEqual(w.preview.rotation, 90)
+            self.assertEqual(w.preview.frame, w.engine.output.frame)
+            self.assertEqual(len(w.preview.frame), len(BLACK))
+            QTest.mouseDClick(w.crop_view, Qt.LeftButton, pos=r.center())
+            self.assertEqual(w.engine.crop, (0, 0, 0, 0))
             self.assertTrue(w.engine.paused)
             w.down.click()
             self.assertIs(w.current, w.queue.item(1))
